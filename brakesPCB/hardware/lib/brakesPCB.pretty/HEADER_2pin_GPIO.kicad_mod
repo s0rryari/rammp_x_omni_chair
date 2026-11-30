@@ -1,0 +1,228 @@
+(footprint "HEADER_2pin_GPIO"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at -1.3716 0 0)
+		(layer "F.SilkS")
+		(uuid "5e87d875-8bfc-41a7-bae7-74b9b21b1b9d")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "CONN_SDA-70543-XXXX_02_MOL"
+		(at 13.5128 0 0)
+		(layer "F.Fab")
+		(uuid "6f5f16bf-e714-4a9f-97ba-f338b868b138")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "d50c9fa1-58db-40e3-adf0-57e27490e14f")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "abe4e728-1af7-41b1-b3b4-c248c305feed")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -5.08 -4.191)
+		(end -5.08 2.667)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "f3df6306-6c90-49d2-861e-ed3a7d2c8726")
+	)
+	(fp_line
+		(start -5.08 2.667)
+		(end 2.54 2.667)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "6d8d5e1f-8091-4c58-aa96-194020cc0104")
+	)
+	(fp_line
+		(start 2.54 -4.191)
+		(end -5.08 -4.191)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "dd77d2f7-d187-4006-b561-fb5c7979c8b9")
+	)
+	(fp_line
+		(start 2.54 2.667)
+		(end 2.54 -4.191)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "40aec635-32e7-4422-80c1-950595f36355")
+	)
+	(fp_arc
+		(start 3.048 0)
+		(mid 3.429 -0.381)
+		(end 3.81 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "cf6bc8f1-77f8-4215-aba9-d12af7026623")
+	)
+	(fp_arc
+		(start 3.81 0)
+		(mid 3.429 0.381)
+		(end 3.048 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "ad382350-77ac-43de-8539-744abbd4ec4f")
+	)
+	(fp_arc
+		(start 3.048 0)
+		(mid 3.429 -0.381)
+		(end 3.81 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "B.SilkS")
+		(uuid "b9978ca5-a832-499b-8216-2bfdf9860123")
+	)
+	(fp_arc
+		(start 3.81 0)
+		(mid 3.429 0.381)
+		(end 3.048 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "B.SilkS")
+		(uuid "c8e5dae7-e29d-4018-aea6-61b0808d6231")
+	)
+	(fp_line
+		(start -4.953 -4.064)
+		(end -4.953 2.54)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "5d5ddc5d-1d7f-4395-a0c5-6b35099b7ba1")
+	)
+	(fp_line
+		(start -4.953 2.54)
+		(end 2.413 2.54)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "a02a6eda-bdc4-46de-a0ba-08b8452c9d69")
+	)
+	(fp_line
+		(start 2.413 -4.064)
+		(end -4.953 -4.064)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "59f46e10-4035-46c5-a029-f601bf792576")
+	)
+	(fp_line
+		(start 2.413 2.54)
+		(end 2.413 -4.064)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "52c7b20a-219f-4266-a292-c68e40262f84")
+	)
+	(fp_arc
+		(start -0.381 0)
+		(mid 0 -0.381)
+		(end 0.381 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "61312fc2-122a-4cd4-bc05-a84c851cb624")
+	)
+	(fp_arc
+		(start 0.381 0)
+		(mid 0 0.381)
+		(end -0.381 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "e114c1ed-ede8-4e3e-90c6-f6329950e928")
+	)
+	(pad "1" thru_hole circle
+		(at 0 0)
+		(size 1.6764 1.6764)
+		(drill 1.1684)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.102)
+		(uuid "f41fb3ef-1361-4a41-95eb-49f0ceec9f6e")
+	)
+	(pad "2" thru_hole circle
+		(at -2.54 0)
+		(size 1.6764 1.6764)
+		(drill 1.1684)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.102)
+		(uuid "fce0709f-11af-4fa8-8011-6ccb3bd8bafc")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/lib/3d_models/HEADER_2pin_GPIO.step"
+		(offset
+			(xyz -1 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz -90 -0 -0)
+		)
+	)
+)
