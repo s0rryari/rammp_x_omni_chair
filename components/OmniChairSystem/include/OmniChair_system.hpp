@@ -9,6 +9,7 @@
 
 #include "base_component.hpp"
 #include "basicmicro.hpp"
+#include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp32-p4-eth.hpp"
 #include "messages.hpp"
@@ -34,7 +35,10 @@ private:
   void handle_joystick_message(const rammp::XYTwist &sample);
   bool control_loop(std::mutex &m, std::condition_variable &cv);
   void apply_stick(const rammp::XYTwist &sample);
+  void update_brakes();
+  void set_brakes(bool release);
   void stop_motors();
+  void config_gpio(gpio_num_t gpio_num);
 
   // filtering functions
   float filter(float rawValue, float w, float prevValue);
@@ -50,12 +54,22 @@ private:
   static constexpr uart_port_t kMcp2Port = UART_NUM_2;
   static constexpr int kMcp2TxPin = 5;
   static constexpr int kMcp2RxPin = 4;
+
+  // brakes wiring
+  static constexpr gpio_num_t brk1 = GPIO_NUM_48;
+  static constexpr gpio_num_t brk2 = GPIO_NUM_47;
+  static constexpr gpio_num_t brk3 = GPIO_NUM_46;
+  static constexpr gpio_num_t brk4 = GPIO_NUM_33;
+  // brakes variables
+  static constexpr int kBrakeEngageTicks = 25; // 25 x 20 ms = 500 ms stopped before braking
+  int brake_hold_ticks_{0};
+
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
   static constexpr float kMaxDuty = 0.9f;
 
   static constexpr const char *kIpAddress = "192.168.4.1";
   static constexpr std::chrono::milliseconds kJoystickTimeout{200};
-  static constexpr std::chrono::milliseconds kJoystickLostTimeout{1000};
+  static constexpr std::chrono::milliseconds kJoystickLostTimeout{5000};
   enum class State : uint8_t { IDLE, ENABLED };
 
   // wheel kinematics

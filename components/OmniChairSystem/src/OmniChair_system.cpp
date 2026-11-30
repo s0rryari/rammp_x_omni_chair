@@ -11,6 +11,11 @@ OmniChairSystem::OmniChairSystem()
     : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {}
 
 bool OmniChairSystem::start() {
+  config_gpio(brk1);
+  config_gpio(brk2);
+  config_gpio(brk3);
+  config_gpio(brk4);
+
   if (!init_mcps())
     return false;
   if (!init_ethernet())
@@ -115,6 +120,18 @@ void OmniChairSystem::stop_motors() {
   pre_vxfilter = pre_vyfilter = pre_omegafilter = 0.0;
   wheel1 = wheel2 = wheel3 = 0.0f;
   prevWheel1 = prevWheel2 = prevWheel3 = 0.0f;
+}
+
+void OmniChairSystem::config_gpio(gpio_num_t gpio_num) {
+  gpio_config_t io_conf = {
+      .pin_bit_mask = (1ULL << gpio_num), // one bit per pin
+      .mode = GPIO_MODE_OUTPUT,
+      .pull_up_en = GPIO_PULLUP_DISABLE,
+      .pull_down_en = GPIO_PULLDOWN_ENABLE,
+      .intr_type = GPIO_INTR_DISABLE,
+  };
+  gpio_config(&io_conf);
+  gpio_set_level(gpio_num, 0); // start LOW
 }
 
 float OmniChairSystem::filter(float rawValue, float w, float prevValue) {
@@ -257,6 +274,7 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
   else
     apply_stick(stick);
 
+  update_brakes();
   update_motors();
 
   // Status: at once when the state changes (the HMI waits only ~750 ms for an
@@ -437,4 +455,27 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   wheel3 = applyDeadband(wheel3, W3_MIN_DUTY);
 
   set_targets(wheel1, wheel2, wheel3);
+}
+
+// Fail-safe brakes: HIGH releases, LOW engages. Release as soon as any wheel is
+// commanded; engage only after the wheels have been at zero for ~500 ms.
+void OmniChairSystem::update_brakes() {
+  constexpr float kMoving = 0.01f;
+  const bool moving = std::fabs(target1_) > kMoving || std::fabs(target2_) > kMoving ||
+                      std::fabs(target3_) > kMoving;
+  if (moving) {
+    brake_hold_ticks_ = 0;
+    set_brakes(true);
+  } else if (brake_hold_ticks_ < kBrakeEngageTicks) {
+    ++brake_hold_ticks_;
+  } else {
+    set_brakes(false);
+  }
+}
+
+void OmniChairSystem::set_brakes(bool release) {
+  const uint32_t level = release ? 1 : 0;
+  gpio_set_level(brk1, level);
+  gpio_set_level(brk2, level);
+  gpio_set_level(brk3, level);
 }
