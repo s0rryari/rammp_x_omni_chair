@@ -34,3 +34,34 @@ build/
 sdkconfig
 sdkconfig.old
 managed_components/
+
+# KiCad
+# Backups and autosaves
+*-backups/
+*.kicad_pcb-bak
+*.kicad_sch-bak
+*.sch-bak
+*.bak
+*.bck
+*.000
+_autosave-*
+\#auto_saved_files#
+*-save.pro
+*-save.kicad_pcb
+*.tmp
+*~
+
+# Lock files (written while a file is open in KiCad)
+~*.lck
+*.lck
+
+# Per-user settings (open sheets, layer visibility, etc.)
+*.kicad_prl
+
+# Footprint cache, rebuilt automatically
+fp-info-cache
+
+# Netlist and autorouter outputs
+*.net
+*.dsn
+*.ses
