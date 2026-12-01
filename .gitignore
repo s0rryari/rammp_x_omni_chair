@@ -51,6 +51,9 @@ _autosave-*
 *.tmp
 *~
 
+# KiCad 9+ local history (a nested git repo)
+.history/
+
 # Lock files (written while a file is open in KiCad)
 ~*.lck
 *.lck
