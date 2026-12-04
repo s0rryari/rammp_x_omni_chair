@@ -108,9 +108,14 @@ void OmniChairSystem::update_motors() {
   // wheel 1 = front
   // wheel 2 = rear left
   // wheel 3 = rear right
-  if (!mcp1_->drive_both_duty(to_duty(-target1_), to_duty(target2_), ec))
+  // if (!mcp1_->drive_both_duty(to_duty(-target1_), to_duty(target2_), ec))
+  //   logger_.error("MCP1 drive failed: {}", ec.message());
+  // if (!mcp2_->drive_duty(Axis::M1, to_duty(-target3_), ec))
+  //   logger_.error("MCP2 drive failed: {}", ec.message());
+
+  if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(-target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
-  if (!mcp2_->drive_duty(Axis::M1, to_duty(-target3_), ec))
+  if (!mcp2_->drive_duty(Axis::M1, to_duty(target2_), ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
 }
 
@@ -123,15 +128,14 @@ void OmniChairSystem::stop_motors() {
 }
 
 void OmniChairSystem::config_gpio(gpio_num_t gpio_num) {
-  gpio_config_t io_conf = {
-      .pin_bit_mask = (1ULL << gpio_num), // one bit per pin
-      .mode = GPIO_MODE_OUTPUT,
-      .pull_up_en = GPIO_PULLUP_DISABLE,
-      .pull_down_en = GPIO_PULLDOWN_ENABLE,
-      .intr_type = GPIO_INTR_DISABLE,
-  };
-  gpio_config(&io_conf);
-  gpio_set_level(gpio_num, 0); // start LOW
+  gpio_config_t io_conf = {}; // zero every field, including chip-specific ones
+  io_conf.pin_bit_mask = (1ULL << gpio_num);
+  io_conf.mode = GPIO_MODE_OUTPUT;
+  io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
+  io_conf.pull_down_en = GPIO_PULLDOWN_ENABLE;
+  io_conf.intr_type = GPIO_INTR_DISABLE;
+  ESP_ERROR_CHECK(gpio_config(&io_conf));
+  gpio_set_level(gpio_num, 0); // start LOW (brakes engaged)
 }
 
 float OmniChairSystem::filter(float rawValue, float w, float prevValue) {
