@@ -285,27 +285,13 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
     state_ = State::IDLE;
 
   const bool drive_ok = state_ == State::ENABLED && since_stick <= kJoystickTimeout;
-  const bool stick_active =
-      drive_ok && (apply_stick_deadband(stick.x) != 0.0f || apply_stick_deadband(stick.y) != 0.0f ||
-                   apply_stick_deadband(stick.twist) != 0.0f);
-  const bool wheels_moving =
-      std::fabs(target1_) > 0.01f || std::fabs(target2_) > 0.01f || std::fabs(target3_) > 0.01f;
-  const bool was_released = brakes_released_;
-  update_brakes(stick_active || wheels_moving);
-  if (brakes_released_ != was_released) {
-    logger_.info("Brakes {} | stick x={:.2f} y={:.2f} twist={:.2f} | targets F={:.2f} RL={:.2f} "
-                 "RR={:.2f} | drive_ok={} stick_active={} wheels_moving={}",
-                 brakes_released_ ? "RELEASED" : "ENGAGED", stick.x, stick.y, stick.twist, target1_,
-                 target2_, target3_, drive_ok, stick_active, wheels_moving);
-  }
 
   if (!drive_ok)
     stop_motors();
-  else if (!brakes_ready())
-    stop_motors(); // brakes still opening: hold at zero, filters stay at zero
   else
     apply_stick(stick);
 
+  update_brakes();
   update_motors();
 
   // Status: at once when the state changes (the HMI waits only ~750 ms for an
@@ -486,25 +472,19 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   set_targets(wheel1, wheel2, wheel3);
 }
 
-// Fail-safe brakes: HIGH releases, LOW engages. Release as soon as motion is wanted,
-// let them open for kBrakeReleaseTicks before driving, and engage only after the
-// wheels have been at zero for kBrakeEngageTicks.
-void OmniChairSystem::update_brakes(bool want_release) {
-  if (want_release) {
+// Fail-safe brakes: HIGH releases, LOW engages. Release as soon as any wheel is
+// commanded; engage only after the wheels have been at zero for ~500 ms.
+void OmniChairSystem::update_brakes() {
+  constexpr float kMoving = 0.01f;
+  const bool moving = std::fabs(target1_) > kMoving || std::fabs(target2_) > kMoving ||
+                      std::fabs(target3_) > kMoving;
+  if (moving) {
     brake_hold_ticks_ = 0;
-    if (!brakes_released_) {
-      set_brakes(true);
-      brakes_released_ = true;
-      brake_release_ticks_ = 0;
-    } else if (brake_release_ticks_ < kBrakeReleaseTicks) {
-      ++brake_release_ticks_;
-    }
+    set_brakes(true);
   } else if (brake_hold_ticks_ < kBrakeEngageTicks) {
     ++brake_hold_ticks_;
-  } else if (brakes_released_) {
+  } else {
     set_brakes(false);
-    brakes_released_ = false;
-    brake_release_ticks_ = 0;
   }
 }
 
