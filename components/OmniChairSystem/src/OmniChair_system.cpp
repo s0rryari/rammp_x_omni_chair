@@ -105,7 +105,7 @@ void OmniChairSystem::update_motors() {
 
   if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
-  if (!mcp2_->drive_duty(Axis::M1, to_duty(target2_), ec))
+  if (!mcp2_->drive_both_duty(to_duty(target2_), to_duty(.2), ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
   // TODO MCP3: send to_duty(target5_) for the footrest
 }
