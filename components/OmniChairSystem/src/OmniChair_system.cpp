@@ -99,13 +99,13 @@ int16_t OmniChairSystem::to_duty(float target) const {
 void OmniChairSystem::update_motors() {
   using Axis = espp::Basicmicro::Axis;
   std::error_code ec;
-  // wheel 1 = MCP1 M1, wheel 2 = MCP1 M2 (one packet for both), wheel 3 = MCP2 M1
-  // wheel 1 = front
-  // wheel 2 = rear left
-  // wheel 3 = rear right
-  if (!mcp1_->drive_both_duty(to_duty(-target1_), to_duty(target2_), ec))
+  // wheel 1 = front      = MCP1 M2
+  // wheel 2 = rear left  = MCP2 M1
+  // wheel 3 = rear right = MCP1 M1
+
+  if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
-  if (!mcp2_->drive_duty(Axis::M1, to_duty(-target3_), ec))
+  if (!mcp2_->drive_duty(Axis::M1, to_duty(target2_), ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
 }
 
