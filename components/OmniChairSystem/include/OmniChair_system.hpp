@@ -84,7 +84,7 @@ private:
   static float apply_stick_deadband(float v) { return std::fabs(v) < kStickDeadband ? 0.0f : v; }
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
-  static constexpr float kMaxDuty = 0.6f;
+  static constexpr float kMaxDuty = 0.9f;
 
   static constexpr const char *kIpAddress = "192.168.4.1";
   static constexpr std::chrono::milliseconds kJoystickTimeout{200};
@@ -96,7 +96,7 @@ private:
   static constexpr float alpha1 = 0.0f;                                    // front
   static constexpr float alpha2 = 4.0f * std::numbers::pi_v<float> / 3.0f; // rear left
   static constexpr float alpha3 = 2.0f * std::numbers::pi_v<float> / 3.0f; // rear right
-  static constexpr float R = 1.0f;
+  static constexpr float R = 0.35f;
 
   // wheelchair mode limits
   const float max_turn = std::numbers::pi_v<float> * 0.3;

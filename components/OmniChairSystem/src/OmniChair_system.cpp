@@ -8,9 +8,7 @@
 using namespace std::chrono_literals;
 
 OmniChairSystem::OmniChairSystem()
-    : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {
-  set_log_rate_limit(std::chrono::milliseconds(250)); // at most ~4 prints/sec
-}
+    : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {}
 
 bool OmniChairSystem::start() {
   if (!init_io_power())
@@ -100,9 +98,6 @@ void OmniChairSystem::set_targets(float target1, float target2, float target3) {
   target1_ = std::clamp(target1, -1.0f, 1.0f);
   target2_ = std::clamp(target2, -1.0f, 1.0f);
   target3_ = std::clamp(target3, -1.0f, 1.0f);
-
-  // logger_.info_rate_limited("Front: {:.2f}  Rear Left: {:.2f}  Rear Right: {:.2f}", target1_,
-  //                           target2_, target3_);
 }
 
 int16_t OmniChairSystem::to_duty(float target) const {
@@ -120,12 +115,6 @@ void OmniChairSystem::update_motors() {
     logger_.error("MCP1 drive failed: {}", ec.message());
   if (!mcp2_->drive_duty(Axis::M1, to_duty(target2_), ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
-
-  // //for safely testing brakes
-  //   if (!mcp1_->drive_both_duty(to_duty(0), to_duty(0), ec))
-  //   logger_.error("MCP1 drive failed: {}", ec.message());
-  // if (!mcp2_->drive_duty(Axis::M1, to_duty(0), ec))
-  //   logger_.error("MCP2 drive failed: {}", ec.message());
 }
 
 void OmniChairSystem::stop_motors() {
