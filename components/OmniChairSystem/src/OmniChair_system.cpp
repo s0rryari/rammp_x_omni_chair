@@ -98,7 +98,6 @@ void OmniChairSystem::set_targets(float target1, float target2, float target3) {
   target1_ = std::clamp(target1, -1.0f, 1.0f);
   target2_ = std::clamp(target2, -1.0f, 1.0f);
   target3_ = std::clamp(target3, -1.0f, 1.0f);
-  target4_ = std::clamp(target4, -1.0f, 1.0f);
 }
 
 int16_t OmniChairSystem::to_duty(float target) const {
@@ -111,10 +110,11 @@ void OmniChairSystem::update_motors() {
   // wheel 1 = front      = MCP1 M2
   // wheel 2 = rear left  = MCP2 M1
   // wheel 3 = rear right = MCP1 M1
+  const auto seat_duty = static_cast<int16_t>(target4_ * kSeatMaxDuty * 32767.0f);
 
   if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
-  if (!mcp2_->drive_both_duty(to_duty(target2_), to_duty(target4_), ec))
+  if (!mcp2_->drive_both_duty(to_duty(target2_), seat_duty, ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
   // TODO MCP3: send to_duty(target5_) for the footrest
 }
@@ -321,14 +321,24 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
   const auto since_stick = now - stamp;
   if (since_stick > kJoystickLostTimeout)
     state_ = State::IDLE;
+
   const bool enabled = state_ == State::ENABLED;
+  const bool drive_ok = enabled && since_stick <= kJoystickTimeout;
 
-  const bool drive_ok = state_ == State::ENABLED && since_stick <= kJoystickTimeout;
-
+  // Wheels: only while ENABLED and the drive stick is fresh
   if (!drive_ok)
     stop_motors();
   else
     apply_stick(stick);
+
+  // Seat motors: only while IDLE and their own stream is fresh; 0 otherwise
+  const bool seat_ok = !enabled && now - seat_stamp < kJoystickTimeout;
+  const bool foot_ok = !enabled && now - foot_stamp < kJoystickTimeout;
+  target4_ = seat_ok ? std::clamp(apply_stick_deadband(seat.y), -1.0f, 1.0f) : 0.0f;
+  target5_ = foot_ok ? std::clamp(apply_stick_deadband(foot.y), -1.0f, 1.0f) : 0.0f;
+
+  // Elevation brake (brk4): released only while the seat is being moved
+  gpio_set_level(brk4, target4_ != 0.0f ? 1 : 0);
 
   update_brakes();
   update_motors();
