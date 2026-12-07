@@ -1,0 +1,122 @@
+(footprint "HEADER_2pin-brake"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 1.98 -4.657 0)
+		(layer "F.SilkS")
+		(uuid "58646628-9ee4-43b6-bf17-5abf9c504cd9")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "B2P-VH_396-2N"
+		(at 1.98 5.768 0)
+		(layer "F.Fab")
+		(uuid "50766bb8-eeab-47f5-a3f1-d520308cccd7")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "dbf8afe9-7b81-460c-b53d-f6704336c162")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "3de2bcf7-43b5-427f-9788-4254f90889f6")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -1.95 -3.7)
+		(end 5.91 -3.7)
+		(stroke
+			(width 0.127)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "0ec6a510-04fe-4c09-ac18-4514c5ce74bf")
+	)
+	(fp_line
+		(start -1.95 4.8)
+		(end -1.95 -3.7)
+		(stroke
+			(width 0.127)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "2ef2304e-ff26-43d9-9718-1fa73a4faa93")
+	)
+	(fp_line
+		(start 5.91 -3.7)
+		(end 5.91 4.8)
+		(stroke
+			(width 0.127)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "da253c70-a9a1-4fb3-96c8-360215c8bc54")
+	)
+	(fp_line
+		(start 5.91 4.8)
+		(end -1.95 4.8)
+		(stroke
+			(width 0.127)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "cee8b9d7-8cff-4473-9485-6c52328b5ab5")
+	)
+	(pad "1" thru_hole circle
+		(at 0 0)
+		(size 2.625 2.625)
+		(drill 1.75)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.102)
+		(uuid "2478ce5b-e46e-456a-9c5a-33cd9d22d2bd")
+	)
+	(pad "2" thru_hole circle
+		(at 3.96 0)
+		(size 2.625 2.625)
+		(drill 1.75)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.102)
+		(uuid "87a001d1-eccd-4d4d-b99f-00bcded2dbd3")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/lib/3d_models/HEADER_2pin-brake.step"
+		(offset
+			(xyz 2 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz -90 -0 -0)
+		)
+	)
+)
