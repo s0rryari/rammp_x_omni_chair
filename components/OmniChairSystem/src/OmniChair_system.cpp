@@ -11,6 +11,8 @@ OmniChairSystem::OmniChairSystem()
     : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {}
 
 bool OmniChairSystem::start() {
+  config_gpio(brk4);
+
   if (!init_mcps())
     return false;
   if (!init_ethernet())
@@ -105,12 +107,23 @@ void OmniChairSystem::update_motors() {
 
   if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
-  if (!mcp2_->drive_both_duty(to_duty(target2_), to_duty(.2), ec))
+  if (!mcp2_->drive_both_duty(to_duty(target2_), to_duty(target4_), ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
   // TODO MCP3: send to_duty(target5_) for the footrest
 }
 
 void OmniChairSystem::stop_motors() { set_targets(0.0f, 0.0f, 0.0f); }
+
+void OmniChairSystem::config_gpio(gpio_num_t gpio_num) {
+  gpio_config_t io_conf = {}; // zero every field, including chip-specific ones
+  io_conf.pin_bit_mask = (1ULL << gpio_num);
+  io_conf.mode = GPIO_MODE_OUTPUT;
+  io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
+  io_conf.pull_down_en = GPIO_PULLDOWN_ENABLE;
+  io_conf.intr_type = GPIO_INTR_DISABLE;
+  ESP_ERROR_CHECK(gpio_config(&io_conf));
+  gpio_set_level(gpio_num, 1); // start high to release elevation brake
+}
 
 bool OmniChairSystem::init_ethernet() {
   espp::Esp32P4Eth::EthernetConfig config{};
@@ -250,8 +263,10 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
     apply_stick(stick);
 
   // Seat motors: only while IDLE and their own stream is fresh; 0 otherwise
-  target4_ =
-      (!enabled && now - seat_stamp < kJoystickTimeout) ? std::clamp(seat.y, -1.0f, 1.0f) : 0.0f;
+  auto deadband = [](float v) { return std::fabs(v) < 0.10f ? 0.0f : v; };
+  target4_ = (!enabled && now - seat_stamp < kJoystickTimeout)
+                 ? std::clamp(deadband(seat.y), -1.0f, 1.0f)
+                 : 0.0f;
   target5_ =
       (!enabled && now - foot_stamp < kJoystickTimeout) ? std::clamp(foot.y, -1.0f, 1.0f) : 0.0f;
 

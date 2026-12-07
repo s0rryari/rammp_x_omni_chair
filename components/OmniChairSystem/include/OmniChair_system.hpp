@@ -9,6 +9,7 @@
 
 #include "base_component.hpp"
 #include "basicmicro.hpp"
+#include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp32-p4-eth.hpp"
 #include "messages.hpp"
@@ -35,6 +36,9 @@ private:
   bool control_loop(std::mutex &m, std::condition_variable &cv);
   void apply_stick(const rammp::XYTwist &sample);
   void stop_motors();
+  void config_gpio(gpio_num_t gpio_num);
+
+  static constexpr gpio_num_t brk4 = GPIO_NUM_33;
 
   // RoboClaw wiring (S1 = controller RX <- our TX, S2 = controller TX -> our RX)
   static constexpr int kUartBaud = 115200;
