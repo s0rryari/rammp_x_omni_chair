@@ -12,6 +12,7 @@
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp32-p4-eth.hpp"
+#include "esp_ldo_regulator.h"
 #include "messages.hpp"
 #include "rtps_participant.hpp"
 #include "rtps_pubsub.hpp"
@@ -39,6 +40,7 @@ private:
   void set_brakes(bool release);
   void stop_motors();
   void config_gpio(gpio_num_t gpio_num);
+  bool init_io_power();
 
   // filtering functions
   float filter(float rawValue, float w, float prevValue);
@@ -60,6 +62,12 @@ private:
   static constexpr gpio_num_t brk2 = GPIO_NUM_47;
   static constexpr gpio_num_t brk3 = GPIO_NUM_46;
   static constexpr gpio_num_t brk4 = GPIO_NUM_33;
+
+  // GPIO 46-48 are in the VDD_IO_5 domain, powered by on-chip LDO_VO4
+  static constexpr int kIoLdoChannel = 4;
+  static constexpr int kIoLdoVoltageMv = 3300;
+  esp_ldo_channel_handle_t io_ldo_{nullptr};
+
   // brakes variables
   static constexpr int kBrakeEngageTicks = 25; // 25 x 20 ms = 500 ms stopped before braking
   int brake_hold_ticks_{0};

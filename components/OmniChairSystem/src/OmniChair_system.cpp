@@ -11,6 +11,9 @@ OmniChairSystem::OmniChairSystem()
     : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {}
 
 bool OmniChairSystem::start() {
+  if (!init_io_power())
+    return false;
+
   config_gpio(brk1);
   config_gpio(brk2);
   config_gpio(brk3);
@@ -104,16 +107,11 @@ int16_t OmniChairSystem::to_duty(float target) const {
 void OmniChairSystem::update_motors() {
   using Axis = espp::Basicmicro::Axis;
   std::error_code ec;
-  // wheel 1 = MCP1 M1, wheel 2 = MCP1 M2 (one packet for both), wheel 3 = MCP2 M1
-  // wheel 1 = front
-  // wheel 2 = rear left
-  // wheel 3 = rear right
-  // if (!mcp1_->drive_both_duty(to_duty(-target1_), to_duty(target2_), ec))
-  //   logger_.error("MCP1 drive failed: {}", ec.message());
-  // if (!mcp2_->drive_duty(Axis::M1, to_duty(-target3_), ec))
-  //   logger_.error("MCP2 drive failed: {}", ec.message());
+  // wheel 1 = front      = MCP1 M2
+  // wheel 2 = rear left  = MCP2 M1
+  // wheel 3 = rear right = MCP1 M1
 
-  if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(-target1_), ec))
+  if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
   if (!mcp2_->drive_duty(Axis::M1, to_duty(target2_), ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
@@ -136,6 +134,19 @@ void OmniChairSystem::config_gpio(gpio_num_t gpio_num) {
   io_conf.intr_type = GPIO_INTR_DISABLE;
   ESP_ERROR_CHECK(gpio_config(&io_conf));
   gpio_set_level(gpio_num, 0); // start LOW (brakes engaged)
+}
+
+// Power the VDD_IO_5 domain (GPIO 39-48) so the brake pins can drive their relays.
+bool OmniChairSystem::init_io_power() {
+  esp_ldo_channel_config_t cfg = {}; // zero the flags too
+  cfg.chan_id = kIoLdoChannel;
+  cfg.voltage_mv = kIoLdoVoltageMv;
+  const esp_err_t err = esp_ldo_acquire_channel(&cfg, &io_ldo_);
+  if (err != ESP_OK) {
+    logger_.error("Failed to enable IO LDO channel {}: {}", kIoLdoChannel, esp_err_to_name(err));
+    return false;
+  }
+  return true;
 }
 
 float OmniChairSystem::filter(float rawValue, float w, float prevValue) {
