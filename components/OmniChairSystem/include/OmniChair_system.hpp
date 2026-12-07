@@ -84,7 +84,7 @@ private:
   static float apply_stick_deadband(float v) { return std::fabs(v) < kStickDeadband ? 0.0f : v; }
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
-  static constexpr float kMaxDuty = 0.9f;
+  static constexpr float kMaxDuty = 0.6f;
 
   static constexpr const char *kIpAddress = "192.168.4.1";
   static constexpr std::chrono::milliseconds kJoystickTimeout{200};
