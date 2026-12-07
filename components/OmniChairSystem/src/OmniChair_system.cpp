@@ -8,7 +8,9 @@
 using namespace std::chrono_literals;
 
 OmniChairSystem::OmniChairSystem()
-    : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {}
+    : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {
+  set_log_rate_limit(std::chrono::milliseconds(250)); // at most ~4 prints/sec
+}
 
 bool OmniChairSystem::start() {
   if (!init_io_power())
@@ -98,6 +100,9 @@ void OmniChairSystem::set_targets(float target1, float target2, float target3) {
   target1_ = std::clamp(target1, -1.0f, 1.0f);
   target2_ = std::clamp(target2, -1.0f, 1.0f);
   target3_ = std::clamp(target3, -1.0f, 1.0f);
+
+  // logger_.info_rate_limited("Front: {:.2f}  Rear Left: {:.2f}  Rear Right: {:.2f}", target1_,
+  //                           target2_, target3_);
 }
 
 int16_t OmniChairSystem::to_duty(float target) const {
@@ -115,6 +120,12 @@ void OmniChairSystem::update_motors() {
     logger_.error("MCP1 drive failed: {}", ec.message());
   if (!mcp2_->drive_duty(Axis::M1, to_duty(target2_), ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
+
+  // //for safely testing brakes
+  //   if (!mcp1_->drive_both_duty(to_duty(0), to_duty(0), ec))
+  //   logger_.error("MCP1 drive failed: {}", ec.message());
+  // if (!mcp2_->drive_duty(Axis::M1, to_duty(0), ec))
+  //   logger_.error("MCP2 drive failed: {}", ec.message());
 }
 
 void OmniChairSystem::stop_motors() {
@@ -284,12 +295,28 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
   if (since_stick > kJoystickLostTimeout) // e.g. 1s: joystick gone, require a new unlock
     state_ = State::IDLE;
 
-  if (state_ != State::ENABLED || since_stick > kJoystickTimeout)
+  const bool drive_ok = state_ == State::ENABLED && since_stick <= kJoystickTimeout;
+  const bool stick_active =
+      drive_ok && (apply_stick_deadband(stick.x) != 0.0f || apply_stick_deadband(stick.y) != 0.0f ||
+                   apply_stick_deadband(stick.twist) != 0.0f);
+  const bool wheels_moving =
+      std::fabs(target1_) > 0.01f || std::fabs(target2_) > 0.01f || std::fabs(target3_) > 0.01f;
+  const bool was_released = brakes_released_;
+  update_brakes(stick_active || wheels_moving);
+  if (brakes_released_ != was_released) {
+    logger_.info("Brakes {} | stick x={:.2f} y={:.2f} twist={:.2f} | targets F={:.2f} RL={:.2f} "
+                 "RR={:.2f} | drive_ok={} stick_active={} wheels_moving={}",
+                 brakes_released_ ? "RELEASED" : "ENGAGED", stick.x, stick.y, stick.twist, target1_,
+                 target2_, target3_, drive_ok, stick_active, wheels_moving);
+  }
+
+  if (!drive_ok)
     stop_motors();
+  else if (!brakes_ready())
+    stop_motors(); // brakes still opening: hold at zero, filters stay at zero
   else
     apply_stick(stick);
 
-  update_brakes();
   update_motors();
 
   // Status: at once when the state changes (the HMI waits only ~750 ms for an
@@ -319,9 +346,9 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   // logger_.info("Joystick x={:.2f} y={:.2f} twist={:.2f} buttons={}", sample.x, sample.y,
   //              sample.twist, static_cast<uint32_t>(sample.buttons));
 
-  const float joyx = sample.x;
-  const float joyy = sample.y;
-  const float joyz = sample.twist;
+  const float joyx = apply_stick_deadband(sample.x);
+  const float joyy = apply_stick_deadband(sample.y);
+  const float joyz = apply_stick_deadband(sample.twist);
 
   // map joystick axes to chair velocities based on drive mode.
   // currently bc GUI side not impl, by default in omni mode
@@ -353,9 +380,7 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   vyfilter = filter(cmd_vy, kvy, pre_vyfilter);
   omegafilter = filter(cmd_omega, kw, pre_omegafilter);
 
-  bool joy_neutral =
-      (std::fabs(joyx) < 0.05) && (std::fabs(joyy) < 0.05) &&
-      (std::fabs(joyz) < 0.05); // need to cross check these dead bands against joystick dead bands
+  bool joy_neutral = (joyx == 0.0f) && (joyy == 0.0f) && (joyz == 0.0f);
 
   float vx_decel = max_decel;
   float vy_decel = max_decel;
@@ -472,19 +497,25 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   set_targets(wheel1, wheel2, wheel3);
 }
 
-// Fail-safe brakes: HIGH releases, LOW engages. Release as soon as any wheel is
-// commanded; engage only after the wheels have been at zero for ~500 ms.
-void OmniChairSystem::update_brakes() {
-  constexpr float kMoving = 0.01f;
-  const bool moving = std::fabs(target1_) > kMoving || std::fabs(target2_) > kMoving ||
-                      std::fabs(target3_) > kMoving;
-  if (moving) {
+// Fail-safe brakes: HIGH releases, LOW engages. Release as soon as motion is wanted,
+// let them open for kBrakeReleaseTicks before driving, and engage only after the
+// wheels have been at zero for kBrakeEngageTicks.
+void OmniChairSystem::update_brakes(bool want_release) {
+  if (want_release) {
     brake_hold_ticks_ = 0;
-    set_brakes(true);
+    if (!brakes_released_) {
+      set_brakes(true);
+      brakes_released_ = true;
+      brake_release_ticks_ = 0;
+    } else if (brake_release_ticks_ < kBrakeReleaseTicks) {
+      ++brake_release_ticks_;
+    }
   } else if (brake_hold_ticks_ < kBrakeEngageTicks) {
     ++brake_hold_ticks_;
-  } else {
+  } else if (brakes_released_) {
     set_brakes(false);
+    brakes_released_ = false;
+    brake_release_ticks_ = 0;
   }
 }
 

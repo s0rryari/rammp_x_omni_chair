@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -36,7 +37,10 @@ private:
   void handle_joystick_message(const rammp::XYTwist &sample);
   bool control_loop(std::mutex &m, std::condition_variable &cv);
   void apply_stick(const rammp::XYTwist &sample);
-  void update_brakes();
+  void update_brakes(bool want_release);
+  bool brakes_ready() const {
+    return brakes_released_ && brake_release_ticks_ >= kBrakeReleaseTicks;
+  }
   void set_brakes(bool release);
   void stop_motors();
   void config_gpio(gpio_num_t gpio_num);
@@ -69,11 +73,18 @@ private:
   esp_ldo_channel_handle_t io_ldo_{nullptr};
 
   // brakes variables
-  static constexpr int kBrakeEngageTicks = 25; // 25 x 20 ms = 500 ms stopped before braking
+  static constexpr int kBrakeEngageTicks = 25;  // 25 x 20 ms = 500 ms stopped before braking
+  static constexpr int kBrakeReleaseTicks = 10; // 10 x 20 ms = 200 ms for the brakes to open
   int brake_hold_ticks_{0};
+  int brake_release_ticks_{0};
+  bool brakes_released_{false};
+
+  // joystick deadband
+  static constexpr float kStickDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
+  static float apply_stick_deadband(float v) { return std::fabs(v) < kStickDeadband ? 0.0f : v; }
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
-  static constexpr float kMaxDuty = 0.9f;
+  static constexpr float kMaxDuty = 0.3f;
 
   static constexpr const char *kIpAddress = "192.168.4.1";
   static constexpr std::chrono::milliseconds kJoystickTimeout{200};
