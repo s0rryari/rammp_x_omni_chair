@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -12,6 +13,7 @@
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp32-p4-eth.hpp"
+#include "esp_ldo_regulator.h"
 #include "messages.hpp"
 #include "rtps_participant.hpp"
 #include "rtps_pubsub.hpp"
@@ -35,11 +37,18 @@ private:
   void handle_joystick_message(const rammp::XYTwist &sample);
   bool control_loop(std::mutex &m, std::condition_variable &cv);
   void apply_stick(const rammp::XYTwist &sample);
+  void update_brakes();
+  void set_brakes(bool release);
   void stop_motors();
   void config_gpio(gpio_num_t gpio_num);
+  bool init_io_power();
 
-  static constexpr gpio_num_t brk4 = GPIO_NUM_33;
-
+  // filtering functions
+  float filter(float rawValue, float w, float prevValue);
+  float selectFilter(float target, float previous);
+  float chooseComp(float pos, float neg, float value);
+  float limitAcceleration(float previous, float target, float accelLimit, float decelLimit);
+  float applyDeadband(float w, float minDuty);
   // RoboClaw wiring (S1 = controller RX <- our TX, S2 = controller TX -> our RX)
   static constexpr int kUartBaud = 115200;
   static constexpr uart_port_t kMcp1Port = UART_NUM_1;
@@ -48,12 +57,32 @@ private:
   static constexpr uart_port_t kMcp2Port = UART_NUM_2;
   static constexpr int kMcp2TxPin = 5;
   static constexpr int kMcp2RxPin = 4;
+
+  // brakes wiring
+  static constexpr gpio_num_t brk1 = GPIO_NUM_48;
+  static constexpr gpio_num_t brk2 = GPIO_NUM_47;
+  static constexpr gpio_num_t brk3 = GPIO_NUM_46;
+  static constexpr gpio_num_t brk4 = GPIO_NUM_33;
+
+  // GPIO 46-48 are in the VDD_IO_5 domain, powered by on-chip LDO_VO4
+  static constexpr int kIoLdoChannel = 4;
+  static constexpr int kIoLdoVoltageMv = 3300;
+  esp_ldo_channel_handle_t io_ldo_{nullptr};
+
+  // brakes variables
+  static constexpr int kBrakeEngageTicks = 25; // 25 x 20 ms = 500 ms stopped before braking
+  int brake_hold_ticks_{0};
+
+  // joystick deadband
+  static constexpr float kStickDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
+  static float apply_stick_deadband(float v) { return std::fabs(v) < kStickDeadband ? 0.0f : v; }
+
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
-  static constexpr float kMaxDuty = 0.4f;
+  static constexpr float kMaxDuty = 0.9f;
 
   static constexpr const char *kIpAddress = "192.168.4.1";
   static constexpr std::chrono::milliseconds kJoystickTimeout{200};
-  static constexpr std::chrono::milliseconds kJoystickLostTimeout{1000};
+  static constexpr std::chrono::milliseconds kJoystickLostTimeout{5000};
   enum class State : uint8_t { IDLE, ENABLED };
 
   // wheel kinematics
@@ -61,7 +90,70 @@ private:
   static constexpr float alpha1 = 0.0f;                                    // front
   static constexpr float alpha2 = 4.0f * std::numbers::pi_v<float> / 3.0f; // rear left
   static constexpr float alpha3 = 2.0f * std::numbers::pi_v<float> / 3.0f; // rear right
-  static constexpr float R = 1.0f;                                         // og was .35
+  static constexpr float R = 0.35f;
+
+  // wheelchair mode limits
+  const float max_turn = std::numbers::pi_v<float> * 0.3;
+  const float max_vx_wc = 0.85;
+  const float max_vy = 0.95;
+
+  // omni mode limits
+  const float max_vx_omni = 0.75;
+  const float max_omega = std::numbers::pi_v<float> * 0.40;
+
+  // magnitude cap for combined vx + vy motion
+  const float max_v_mag = 0.95;
+
+  // turning accel/decel boost so omega ramps as fast as linear motion
+  const float OMEGA_ACCEL_BOOST = 1.0;
+
+  // per-wheel direction-specific compensation.
+  // strafe LEFT and RIGHT symmetrized (averaged) to match Square.txt.
+  // previous asymmetric values are noted in the comments in case a rollback
+  // is needed. structure kept in place so they can be split again later.
+  const float COMP_W1_FWD = 1.0;
+  const float COMP_W1_STRAFE_LEFT = 0.945;  // was 0.95
+  const float COMP_W1_STRAFE_RIGHT = 0.945; // was 0.94
+  const float COMP_W2_POS = 1.0;
+  const float COMP_W2_NEG = 1.0;
+  const float COMP_W2_STRAFE_LEFT = 1.05;  // was 1.08
+  const float COMP_W2_STRAFE_RIGHT = 1.05; // was 1.025
+  const float COMP_W3_POS = 1.0;
+  const float COMP_W3_NEG = 1.0;
+  const float COMP_W3_STRAFE_LEFT = 1.04;  // was 1.10
+  const float COMP_W3_STRAFE_RIGHT = 1.04; // was 0.975
+
+  // per-wheel minimum-duty deadband compensation.
+  // may not be needed
+  const float W1_MIN_DUTY = 0.0;
+  const float W2_MIN_DUTY = 0.0;
+  const float W3_MIN_DUTY = 0.0;
+
+  // acceleration limiting (in units per second).
+  const float a_max_accel = 4.5;
+  const float a_max_decel = 4.5;
+  const float a_hard_decel = 5.5;
+  const float a_max_reversal = 8.0;
+  const float a_start_accel = 6.0;
+  const float START_ACCEL_RAMP_VEL = 0.2;
+
+  // loop time conversion. accel values above are in units/sec.
+  const float loop_dt = 0.02f;
+  const float max_accel = a_max_accel * loop_dt;
+  const float max_decel = a_max_decel * loop_dt;
+  const float hard_decel = a_hard_decel * loop_dt;
+  const float max_reversal = a_max_reversal * loop_dt;
+  const float start_accel = a_start_accel * loop_dt;
+
+  double vxfilter = 0.0, vyfilter = 0.0, omegafilter = 0.0;
+  double pre_vxfilter = 0.0, pre_vyfilter = 0.0, pre_omegafilter = 0.0;
+
+  float raw_w1 = 0.0, raw_w2 = 0.0, raw_w3 = 0.0;
+  float wheel1 = 0.0, wheel2 = 0.0, wheel3 = 0.0;
+  float prevWheel1 = 0.0, prevWheel2 = 0.0, prevWheel3 = 0.0;
+
+  double Kfvel_accel = 1.0;
+  double Kfvel_decel = 1.0;
 
   // Wheel targets, -1..+1. Only the control task touches these, so no mutex.
   float target1_{0.0f};

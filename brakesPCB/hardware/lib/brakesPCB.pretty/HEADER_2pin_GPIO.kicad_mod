@@ -1,0 +1,184 @@
+(footprint "HEADER_2pin_GPIO"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at -1.3716 0 0)
+		(layer "F.SilkS")
+		(uuid "9ee0b624-63d9-4a6f-8ad8-36247b1e8705")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "CONN_SDA-70543-XXXX_02_MOL"
+		(at 13.5128 0 0)
+		(layer "F.Fab")
+		(uuid "ecc35d97-2091-4fa8-81f9-6a12296390c8")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "7d764cd4-973a-496e-ad77-e6f1d2b0b00d")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "4bd9cf46-d63b-4d4e-b142-de78956b33e4")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -5.08 -4.191)
+		(end -5.08 2.667)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "ee72b768-625c-4aba-bc94-a8cfb6f238b7")
+	)
+	(fp_line
+		(start -5.08 2.667)
+		(end 2.54 2.667)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "c6f55b4c-18e9-4959-9b22-2d6cff285239")
+	)
+	(fp_line
+		(start 2.54 -4.191)
+		(end -5.08 -4.191)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "63f95963-e2c3-42f9-aed5-394b8529bb84")
+	)
+	(fp_line
+		(start 2.54 2.667)
+		(end 2.54 -4.191)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "18be520c-0443-4405-9fba-62e4365297bf")
+	)
+	(fp_line
+		(start -4.953 -4.064)
+		(end -4.953 2.54)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "4fbf0403-a17d-49ab-945f-dda40e7ff249")
+	)
+	(fp_line
+		(start -4.953 2.54)
+		(end 2.413 2.54)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "9e66f642-70a9-465e-aa60-6c22ca926f88")
+	)
+	(fp_line
+		(start 2.413 -4.064)
+		(end -4.953 -4.064)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "6f229f4a-0d54-41c4-8025-d252ee7f1e75")
+	)
+	(fp_line
+		(start 2.413 2.54)
+		(end 2.413 -4.064)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "2cffa451-045c-4746-9c55-da1b1dc7503c")
+	)
+	(fp_arc
+		(start -0.381 0)
+		(mid 0 -0.381)
+		(end 0.381 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "575dcef0-89d1-4ca2-9c42-82e41f6d7d47")
+	)
+	(fp_arc
+		(start 0.381 0)
+		(mid 0 0.381)
+		(end -0.381 0)
+		(stroke
+			(width 0.508)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "0ea88c28-6341-477d-8634-615f1582b9bd")
+	)
+	(pad "1" thru_hole circle
+		(at 0 0)
+		(size 1.6764 1.6764)
+		(drill 1.1684)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.102)
+		(uuid "38808243-76d8-474e-b82f-4b0539888930")
+	)
+	(pad "2" thru_hole circle
+		(at -2.54 0)
+		(size 1.6764 1.6764)
+		(drill 1.1684)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(solder_mask_margin 0.102)
+		(uuid "122f47cf-8a51-448e-9838-b218be2efaca")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/lib/3d_models/HEADER_2pin_GPIO.step"
+		(offset
+			(xyz -1 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz -90 -0 -0)
+		)
+	)
+)
