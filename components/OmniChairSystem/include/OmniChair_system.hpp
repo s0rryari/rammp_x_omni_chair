@@ -57,7 +57,9 @@ private:
   static constexpr uart_port_t kMcp2Port = UART_NUM_2;
   static constexpr int kMcp2TxPin = 5;
   static constexpr int kMcp2RxPin = 4;
-
+  static constexpr uart_port_t kMcp3Port = UART_NUM_3;
+  static constexpr int kMcp3TxPin = 15;
+  static constexpr int kMcp3RxPin = 14;
   // brakes wiring
   static constexpr gpio_num_t brk1 = GPIO_NUM_48;
   static constexpr gpio_num_t brk2 = GPIO_NUM_47;
@@ -79,6 +81,7 @@ private:
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
   static constexpr float kMaxDuty = 0.9f;
+  static constexpr float kSeatMaxDuty = 0.4f;
 
   static constexpr const char *kIpAddress = "192.168.4.1";
   static constexpr std::chrono::milliseconds kJoystickTimeout{200};
@@ -159,10 +162,16 @@ private:
   float target1_{0.0f};
   float target2_{0.0f};
   float target3_{0.0f};
+  float target4_{0.0f}; // seat elevation
+  float target5_{0.0f}; // footrest elevation
 
   std::mutex joystick_mutex_;
   rammp::XYTwist latest_joystick_{};
   std::chrono::steady_clock::time_point last_joystick_time_{};
+  rammp::XYTwist latest_seat_{};
+  rammp::XYTwist latest_footrest_{};
+  std::chrono::steady_clock::time_point last_seat_time_{};
+  std::chrono::steady_clock::time_point last_footrest_time_{};
   std::atomic<State> state_{State::IDLE};
   std::atomic<rammp::DriveProfile> profile_{rammp::DriveProfile::NORMAL};
   uint8_t status_seq_{0};
@@ -170,8 +179,11 @@ private:
   // Destroyed bottom-up: the task first, then what it uses.
   std::unique_ptr<espp::Basicmicro> mcp1_;
   std::unique_ptr<espp::Basicmicro> mcp2_;
+  std::unique_ptr<espp::Basicmicro> mcp3_;
   std::unique_ptr<espp::RtpsParticipant> rtps_participant_;
   std::unique_ptr<espp::Subscriber<rammp::XYTwist>> joystick_subscriber_;
+  std::unique_ptr<espp::Subscriber<rammp::XYTwist>> seat_subscriber_;
+  std::unique_ptr<espp::Subscriber<rammp::XYTwist>> swivel_subscriber_;
   std::unique_ptr<espp::Publisher<rammp::MibStatus>> status_pub_;
   std::unique_ptr<espp::Subscriber<rammp::DriveCommand>> drive_sub_;
   std::unique_ptr<espp::Task> control_task_;

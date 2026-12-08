@@ -78,7 +78,7 @@ std::unique_ptr<espp::Basicmicro> OmniChairSystem::make_mcp(uart_port_t port, in
 bool OmniChairSystem::init_mcps() {
   mcp1_ = make_mcp(kMcp1Port, kMcp1TxPin, kMcp1RxPin);
   mcp2_ = make_mcp(kMcp2Port, kMcp2TxPin, kMcp2RxPin);
-
+  mcp3_ = make_mcp(kMcp3Port, kMcp3TxPin, kMcp3RxPin);
   std::error_code ec;
   std::string version;
   if (!mcp1_->read_firmware_version(version, ec)) {
@@ -86,11 +86,19 @@ bool OmniChairSystem::init_mcps() {
     return false;
   }
   logger_.info("MCP1 firmware: '{}'", version);
+
   if (!mcp2_->read_firmware_version(version, ec)) {
     logger_.error("MCP2: could not read firmware version: {}", ec.message());
     return false;
   }
   logger_.info("MCP2 firmware: '{}'", version);
+
+  if (!mcp3_->read_firmware_version(version, ec)) {
+    logger_.error("MCP3: could not read firmware version: {}", ec.message());
+    return false;
+  }
+  logger_.info("MCP3 firmware: '{}'", version);
+
   return true;
 }
 
@@ -110,11 +118,17 @@ void OmniChairSystem::update_motors() {
   // wheel 1 = front      = MCP1 M2
   // wheel 2 = rear left  = MCP2 M1
   // wheel 3 = rear right = MCP1 M1
+  // seat elevation       = MCP2 M2
+  // footrest             = MCP3 M1
+  const auto seat_duty = static_cast<int16_t>(target4_ * kSeatMaxDuty * 32767.0f);
+  const auto foot_duty = static_cast<int16_t>(target5_ * kSeatMaxDuty * 32767.0f);
 
   if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
-  if (!mcp2_->drive_duty(Axis::M1, to_duty(target2_), ec))
+  if (!mcp2_->drive_both_duty(to_duty(target2_), seat_duty, ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
+  if (!mcp3_->drive_duty(Axis::M1, foot_duty, ec))
+    logger_.error("MCP3 drive failed: {}", ec.message());
 }
 
 void OmniChairSystem::stop_motors() {
@@ -231,6 +245,37 @@ bool OmniChairSystem::init_pubsub() {
     return false;
   }
 
+  seat_subscriber_ = std::make_unique<espp::Subscriber<rammp::XYTwist>>(
+      *rtps_participant_,
+      espp::Subscriber<rammp::XYTwist>::Config{.topic = "rammp/joystick/seat/xy_twist",
+                                               .type_name = rammp::kJoystickXYTwist.type,
+                                               .reliability = Reliability::BEST_EFFORT,
+                                               .on_message = [this](const rammp::XYTwist &s) {
+                                                 std::lock_guard<std::mutex> lock(joystick_mutex_);
+                                                 latest_seat_ = s;
+                                                 last_seat_time_ = std::chrono::steady_clock::now();
+                                               }});
+  if (!seat_subscriber_->is_valid()) {
+    logger_.error("Failed to create the seat subscriber");
+    return false;
+  }
+
+  swivel_subscriber_ = std::make_unique<espp::Subscriber<rammp::XYTwist>>(
+      *rtps_participant_,
+      espp::Subscriber<rammp::XYTwist>::Config{.topic = "rammp/joystick/swivel/xy_twist",
+                                               .type_name = rammp::kJoystickXYTwist.type,
+                                               .reliability = Reliability::BEST_EFFORT,
+                                               .on_message = [this](const rammp::XYTwist &s) {
+                                                 std::lock_guard<std::mutex> lock(joystick_mutex_);
+                                                 latest_footrest_ = s;
+                                                 last_footrest_time_ =
+                                                     std::chrono::steady_clock::now();
+                                               }});
+  if (!swivel_subscriber_->is_valid()) {
+    logger_.error("Failed to create the swivel subscriber");
+    return false;
+  }
+
   status_pub_ = std::make_unique<espp::Publisher<rammp::MibStatus>>(
       *rtps_participant_,
       espp::Publisher<rammp::MibStatus>::Config{.topic = rammp::kMibStatus.name,
@@ -248,8 +293,8 @@ bool OmniChairSystem::init_pubsub() {
           .reliability = Reliability::BEST_EFFORT,
           .on_message = [this](const rammp::DriveCommand &c) {
             if (c.request == rammp::DriveRequest::ENABLE) {
-              profile_ = rammp::DriveProfile::NORMAL; // for now, ignores all other drive modes and
-                                                      // defaults to normal
+              profile_ = rammp::DriveProfile::NORMAL; // for now, ignores all other drive modes
+                                                      // and defaults to normal
               state_ = State::ENABLED;
             } else if (c.request == rammp::DriveRequest::DISABLE) {
               state_ = State::IDLE;
@@ -272,24 +317,40 @@ void OmniChairSystem::handle_joystick_message(const rammp::XYTwist &sample) {
 
 // Control task, ~50 Hz: drive on the latest sample, or stop if the joystick went quiet.
 bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
-  rammp::XYTwist stick{};
-  std::chrono::steady_clock::time_point stamp{};
+  rammp::XYTwist stick{}, seat{}, foot{};
+  std::chrono::steady_clock::time_point stamp{}, seat_stamp{}, foot_stamp{};
   {
     std::lock_guard<std::mutex> lock(joystick_mutex_);
     stick = latest_joystick_;
     stamp = last_joystick_time_;
+    seat = latest_seat_;
+    seat_stamp = last_seat_time_;
+    foot = latest_footrest_;
+    foot_stamp = last_footrest_time_;
   }
 
-  const auto since_stick = std::chrono::steady_clock::now() - stamp;
-  if (since_stick > kJoystickLostTimeout) // e.g. 1s: joystick gone, require a new unlock
+  const auto now = std::chrono::steady_clock::now();
+  const auto since_stick = now - stamp;
+  if (since_stick > kJoystickLostTimeout)
     state_ = State::IDLE;
 
-  const bool drive_ok = state_ == State::ENABLED && since_stick <= kJoystickTimeout;
+  const bool enabled = state_ == State::ENABLED;
+  const bool drive_ok = enabled && since_stick <= kJoystickTimeout;
 
+  // Wheels: only while ENABLED and the drive stick is fresh
   if (!drive_ok)
     stop_motors();
   else
     apply_stick(stick);
+
+  // Seat motors: only while IDLE and their own stream is fresh; 0 otherwise
+  const bool seat_ok = !enabled && now - seat_stamp < kJoystickTimeout;
+  const bool foot_ok = !enabled && now - foot_stamp < kJoystickTimeout;
+  target4_ = seat_ok ? std::clamp(apply_stick_deadband(seat.y), -1.0f, 1.0f) : 0.0f;
+  target5_ = foot_ok ? std::clamp(apply_stick_deadband(foot.y), -1.0f, 1.0f) : 0.0f;
+
+  // Elevation brake (brk4): released only while the seat is being moved
+  gpio_set_level(brk4, target4_ != 0.0f ? 1 : 0);
 
   update_brakes();
   update_motors();
@@ -299,7 +360,6 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
   static State last_sent = State::IDLE;
   static auto last_status = std::chrono::steady_clock::time_point{};
   const State now_state = state_;
-  const auto now = std::chrono::steady_clock::now();
   if (now_state != last_sent || now - last_status >= 500ms) {
     last_sent = now_state;
     last_status = now;
