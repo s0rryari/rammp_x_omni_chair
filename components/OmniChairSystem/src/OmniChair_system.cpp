@@ -1,5 +1,6 @@
 #include "OmniChair_system.hpp"
 
+#include "esp_system.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -11,6 +12,8 @@ OmniChairSystem::OmniChairSystem()
     : BaseComponent("OmniChair", espp::Logger::Verbosity::INFO) {}
 
 bool OmniChairSystem::start() {
+  set_log_rate_limit(std::chrono::milliseconds(100));
+
   if (!init_io_power())
     return false;
 
@@ -25,8 +28,14 @@ bool OmniChairSystem::start() {
     return false;
 
   logger_.info("Waiting for the Ethernet link (is the joystick plugged in?)");
-  while (!espp::Esp32P4Eth::get().is_ethernet_connected())
+  const auto link_deadline = std::chrono::steady_clock::now() + 10s;
+  while (!espp::Esp32P4Eth::get().is_ethernet_connected()) {
+    if (std::chrono::steady_clock::now() > link_deadline) {
+      logger_.error("No Ethernet link after 10 s, restarting");
+      esp_restart();
+    }
     std::this_thread::sleep_for(100ms);
+  }
 
   if (!init_rtps() || !init_pubsub())
     return false;
@@ -310,6 +319,7 @@ bool OmniChairSystem::init_pubsub() {
 
 // RTPS receive task: just record the sample, never block here.
 void OmniChairSystem::handle_joystick_message(const rammp::XYTwist &sample) {
+  // logger_.info_rate_limited("X: {:.2f}, Y: {:.2f}, Z: {:.2f}", sample.x, sample.y, sample.twist);
   std::lock_guard<std::mutex> lock(joystick_mutex_);
   latest_joystick_ = sample;
   last_joystick_time_ = std::chrono::steady_clock::now();
