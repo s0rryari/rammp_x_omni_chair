@@ -57,7 +57,9 @@ private:
   static constexpr uart_port_t kMcp2Port = UART_NUM_2;
   static constexpr int kMcp2TxPin = 5;
   static constexpr int kMcp2RxPin = 4;
-
+  static constexpr uart_port_t kMcp3Port = UART_NUM_3;
+  static constexpr int kMcp3TxPin = 15;
+  static constexpr int kMcp3RxPin = 14;
   // brakes wiring
   static constexpr gpio_num_t brk1 = GPIO_NUM_48;
   static constexpr gpio_num_t brk2 = GPIO_NUM_47;
@@ -177,6 +179,7 @@ private:
   // Destroyed bottom-up: the task first, then what it uses.
   std::unique_ptr<espp::Basicmicro> mcp1_;
   std::unique_ptr<espp::Basicmicro> mcp2_;
+  std::unique_ptr<espp::Basicmicro> mcp3_;
   std::unique_ptr<espp::RtpsParticipant> rtps_participant_;
   std::unique_ptr<espp::Subscriber<rammp::XYTwist>> joystick_subscriber_;
   std::unique_ptr<espp::Subscriber<rammp::XYTwist>> seat_subscriber_;

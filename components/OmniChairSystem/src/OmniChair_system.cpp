@@ -78,7 +78,7 @@ std::unique_ptr<espp::Basicmicro> OmniChairSystem::make_mcp(uart_port_t port, in
 bool OmniChairSystem::init_mcps() {
   mcp1_ = make_mcp(kMcp1Port, kMcp1TxPin, kMcp1RxPin);
   mcp2_ = make_mcp(kMcp2Port, kMcp2TxPin, kMcp2RxPin);
-
+  mcp3_ = make_mcp(kMcp3Port, kMcp3TxPin, kMcp3RxPin);
   std::error_code ec;
   std::string version;
   if (!mcp1_->read_firmware_version(version, ec)) {
@@ -86,11 +86,19 @@ bool OmniChairSystem::init_mcps() {
     return false;
   }
   logger_.info("MCP1 firmware: '{}'", version);
+
   if (!mcp2_->read_firmware_version(version, ec)) {
     logger_.error("MCP2: could not read firmware version: {}", ec.message());
     return false;
   }
   logger_.info("MCP2 firmware: '{}'", version);
+
+  if (!mcp3_->read_firmware_version(version, ec)) {
+    logger_.error("MCP3: could not read firmware version: {}", ec.message());
+    return false;
+  }
+  logger_.info("MCP3 firmware: '{}'", version);
+
   return true;
 }
 
@@ -105,18 +113,22 @@ int16_t OmniChairSystem::to_duty(float target) const {
 }
 
 void OmniChairSystem::update_motors() {
-  // using Axis = espp::Basicmicro::Axis;
+  using Axis = espp::Basicmicro::Axis;
   std::error_code ec;
   // wheel 1 = front      = MCP1 M2
   // wheel 2 = rear left  = MCP2 M1
   // wheel 3 = rear right = MCP1 M1
+  // seat elevation       = MCP2 M2
+  // footrest             = MCP3 M1
   const auto seat_duty = static_cast<int16_t>(target4_ * kSeatMaxDuty * 32767.0f);
+  const auto foot_duty = static_cast<int16_t>(target5_ * kSeatMaxDuty * 32767.0f);
 
   if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
   if (!mcp2_->drive_both_duty(to_duty(target2_), seat_duty, ec))
     logger_.error("MCP2 drive failed: {}", ec.message());
-  // TODO MCP3: send to_duty(target5_) for the footrest
+  if (!mcp3_->drive_duty(Axis::M1, foot_duty, ec))
+    logger_.error("MCP3 drive failed: {}", ec.message());
 }
 
 void OmniChairSystem::stop_motors() {
