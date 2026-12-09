@@ -145,7 +145,7 @@ void OmniChairSystem::update_motors() {
 
   if (!mcp1_->drive_both_duty(to_duty(-target3_), to_duty(target1_), ec))
     logger_.error("MCP1 drive failed: {}", ec.message());
-  if (!mcp2_->drive_both_duty(to_duty(target2_), seat_duty, ec))
+  if (!mcp2_->drive_both_duty(to_duty(target2_), -seat_duty, ec)) // seat joystick y reversed
     logger_.error("MCP2 drive failed: {}", ec.message());
   if (!mcp3_->drive_duty(Axis::M1, foot_duty, ec))
     logger_.error("MCP3 drive failed: {}", ec.message());
