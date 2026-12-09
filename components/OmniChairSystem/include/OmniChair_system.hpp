@@ -87,6 +87,8 @@ private:
   static constexpr std::chrono::milliseconds kJoystickTimeout{200};
   static constexpr std::chrono::milliseconds kJoystickLostTimeout{5000};
   enum class State : uint8_t { IDLE, ENABLED };
+  // The HMI's Wheelchair/Omni buttons ride the drive stick as this bit of XYTwist.buttons
+  static constexpr uint32_t kOmniModeBit = 0x100;
 
   // wheel kinematics
   //  wheel angle convention used in the kinematics formula
@@ -164,6 +166,7 @@ private:
   float target3_{0.0f};
   float target4_{0.0f}; // seat elevation
   float target5_{0.0f}; // footrest elevation
+  int mode_{0};         // 0 = wheelchair, 1 = omni; control task only
 
   std::mutex joystick_mutex_;
   rammp::XYTwist latest_joystick_{};
