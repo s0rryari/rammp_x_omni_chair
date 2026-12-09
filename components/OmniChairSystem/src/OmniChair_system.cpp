@@ -128,8 +128,19 @@ void OmniChairSystem::set_targets(float target1, float target2, float target3) {
   target3_ = std::clamp(target3, -1.0f, 1.0f);
 }
 
+float OmniChairSystem::max_duty() const {
+  switch (profile_.load()) {
+  case rammp::DriveProfile::LOW:
+    return kMaxLowDuty;
+  case rammp::DriveProfile::HIGH:
+    return kMaxHighDuty;
+  default:
+    return kMaxNormalDuty;
+  }
+}
+
 int16_t OmniChairSystem::to_duty(float target) const {
-  return static_cast<int16_t>(target * kMaxDuty * 32767.0f);
+  return static_cast<int16_t>(target * max_duty() * 32767.0f);
 }
 
 void OmniChairSystem::update_motors() {
@@ -313,13 +324,13 @@ bool OmniChairSystem::init_pubsub() {
           .reliability = Reliability::BEST_EFFORT,
           .on_message = [this](const rammp::DriveCommand &c) {
             if (c.request == rammp::DriveRequest::ENABLE) {
-              profile_ = rammp::DriveProfile::NORMAL; // for now, ignores all other drive modes
-                                                      // and defaults to normal
+              profile_ = c.profile; // LOW / NORMAL / HIGH; also a profile change while driving
               state_ = State::ENABLED;
             } else if (c.request == rammp::DriveRequest::DISABLE) {
               state_ = State::IDLE;
             }
           }});
+
   if (!drive_sub_->is_valid()) {
     logger_.error("Failed to create the drive command subscriber");
     return false;
@@ -356,6 +367,19 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
 
   const bool enabled = state_ == State::ENABLED;
   const bool drive_ok = enabled && since_stick <= kJoystickTimeout;
+
+  // Drive mode, from the HMI's Wheelchair/Omni buttons. Taken only with the stick
+  // centred, so a tap mid-drive cannot remap a stick that is being held.
+  if (since_stick <= kJoystickTimeout) {
+    const int wanted = (static_cast<uint32_t>(stick.buttons) & kOmniModeBit) ? 1 : 0;
+    const bool centred = apply_stick_deadband(stick.x) == 0.0f &&
+                         apply_stick_deadband(stick.y) == 0.0f &&
+                         apply_stick_deadband(stick.twist) == 0.0f;
+    if (wanted != mode_ && (centred || !enabled)) {
+      mode_ = wanted;
+      logger_.info("Drive mode: {}", mode_ == 0 ? "wheelchair" : "omni");
+    }
+  }
 
   // Wheels: only while ENABLED and the drive stick is fresh
   if (!drive_ok)
@@ -405,13 +429,11 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   const float joyy = apply_stick_deadband(sample.y);
   const float joyz = apply_stick_deadband(sample.twist);
 
-  // map joystick axes to chair velocities based on drive mode.
-  // currently bc GUI side not impl, by default in omni mode
+  // map joystick axes to chair velocities based on drive mode (mode_, set from the HMI)
   float cmd_vx, cmd_vy, cmd_omega;
   float mode_accel_omega, mode_decel_omega;
 
-  int mode = 1;
-  if (mode == 0) {
+  if (mode_ == 0) {
     // wheelchair: Y=drive, X=turn, Z=strafe
     cmd_vy = joyy * max_vy;
     cmd_omega = joyx * max_turn;
