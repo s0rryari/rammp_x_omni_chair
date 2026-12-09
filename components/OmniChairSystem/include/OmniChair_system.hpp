@@ -80,7 +80,12 @@ private:
   static float apply_stick_deadband(float v) { return std::fabs(v) < kStickDeadband ? 0.0f : v; }
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
-  static constexpr float kMaxDuty = 0.9f;
+  static constexpr float kMaxLowDuty = 0.3f;
+  static constexpr float kMaxNormalDuty = 0.6f;
+  static constexpr float kMaxHighDuty = 0.9f;
+
+  float max_duty() const;
+
   static constexpr float kSeatMaxDuty = 0.4f;
 
   static constexpr const char *kIpAddress = "192.168.4.1";

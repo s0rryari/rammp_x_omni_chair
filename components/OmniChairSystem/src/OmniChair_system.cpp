@@ -108,8 +108,19 @@ void OmniChairSystem::set_targets(float target1, float target2, float target3) {
   target3_ = std::clamp(target3, -1.0f, 1.0f);
 }
 
+float OmniChairSystem::max_duty() const {
+  switch (profile_.load()) {
+  case rammp::DriveProfile::LOW:
+    return kMaxLowDuty;
+  case rammp::DriveProfile::HIGH:
+    return kMaxHighDuty;
+  default:
+    return kMaxNormalDuty;
+  }
+}
+
 int16_t OmniChairSystem::to_duty(float target) const {
-  return static_cast<int16_t>(target * kMaxDuty * 32767.0f);
+  return static_cast<int16_t>(target * max_duty() * 32767.0f);
 }
 
 void OmniChairSystem::update_motors() {
@@ -293,13 +304,13 @@ bool OmniChairSystem::init_pubsub() {
           .reliability = Reliability::BEST_EFFORT,
           .on_message = [this](const rammp::DriveCommand &c) {
             if (c.request == rammp::DriveRequest::ENABLE) {
-              profile_ = rammp::DriveProfile::NORMAL; // for now, ignores all other drive modes
-                                                      // and defaults to normal
+              profile_ = c.profile; // LOW / NORMAL / HIGH; also a profile change while driving
               state_ = State::ENABLED;
             } else if (c.request == rammp::DriveRequest::DISABLE) {
               state_ = State::IDLE;
             }
           }});
+
   if (!drive_sub_->is_valid()) {
     logger_.error("Failed to create the drive command subscriber");
     return false;
