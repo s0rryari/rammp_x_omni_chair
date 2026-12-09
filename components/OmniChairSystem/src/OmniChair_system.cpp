@@ -25,6 +25,8 @@ bool OmniChairSystem::start() {
 
   if (!init_mcps())
     return false;
+  if (!imu_.init(espp::Esp32P4Eth::get().internal_i2c().native_bus_handle()))
+    logger_.info("IMU not available, continuing without it");
   if (!init_ethernet())
     return false;
 
@@ -348,6 +350,17 @@ void OmniChairSystem::handle_joystick_message(const rammp::XYTwist &sample) {
 
 // Control task, ~50 Hz: drive on the latest sample, or stop if the joystick went quiet.
 bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
+
+  if (imu_.ready()) {
+    bno055_t &dev = imu_.device();
+    const esp_err_t ret = bno055_get_readings(&dev, EULER_ANGLE);
+    if (ret != ESP_OK)
+      logger_.error_rate_limited("IMU read failed: {}", esp_err_to_name(ret));
+    else
+      logger_.info_rate_limited("pitch={:.1f} roll={:.1f} yaw={:.1f}", dev.euler_angle.pitch,
+                                dev.euler_angle.roll, dev.euler_angle.yaw);
+  }
+
   rammp::XYTwist stick{}, seat{}, foot{};
   std::chrono::steady_clock::time_point stamp{}, seat_stamp{}, foot_stamp{};
   {

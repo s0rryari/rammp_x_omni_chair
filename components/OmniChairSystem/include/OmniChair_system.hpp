@@ -8,6 +8,7 @@
 #include <mutex>
 #include <numbers>
 
+#include "IMU.hpp"
 #include "base_component.hpp"
 #include "basicmicro.hpp"
 #include "driver/gpio.h"
@@ -193,6 +194,7 @@ private:
   std::unique_ptr<espp::Basicmicro> mcp1_;
   std::unique_ptr<espp::Basicmicro> mcp2_;
   std::unique_ptr<espp::Basicmicro> mcp3_;
+  IMU imu_;
   std::unique_ptr<espp::RtpsParticipant> rtps_participant_;
   std::unique_ptr<espp::Subscriber<rammp::XYTwist>> joystick_subscriber_;
   std::unique_ptr<espp::Subscriber<rammp::XYTwist>> seat_subscriber_;
