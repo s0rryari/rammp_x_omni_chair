@@ -1,5 +1,6 @@
 #include "OmniChair_system.hpp"
 
+#include "esp_system.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -19,6 +20,9 @@ bool OmniChairSystem::start() {
   config_gpio(brk3);
   config_gpio(brk4);
 
+  // RoboClaws take a while to boot after power-on; give them time before talking to them
+  std::this_thread::sleep_for(3s);
+
   if (!init_mcps())
     return false;
   if (!init_ethernet())
@@ -30,6 +34,22 @@ bool OmniChairSystem::start() {
 
   if (!init_rtps() || !init_pubsub())
     return false;
+
+  // After a power-on the HMI can finish discovery without ever reaching our
+  // subscribers; no joystick means it never did, so start over (as flashing does).
+  const auto stick_deadline = std::chrono::steady_clock::now() + 20s;
+  while (true) {
+    {
+      std::lock_guard<std::mutex> lock(joystick_mutex_);
+      if (last_joystick_time_ != std::chrono::steady_clock::time_point{})
+        break;
+    }
+    if (std::chrono::steady_clock::now() > stick_deadline) {
+      logger_.error("No joystick from the HMI after 20 s, restarting");
+      esp_restart();
+    }
+    std::this_thread::sleep_for(100ms);
+  }
 
   control_task_ = espp::Task::make_unique({
       .callback = [this](std::mutex &m, std::condition_variable &cv) -> bool {
