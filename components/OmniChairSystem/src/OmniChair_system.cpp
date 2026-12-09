@@ -366,8 +366,10 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
   // Seat motors: only while IDLE and their own stream is fresh; 0 otherwise
   const bool seat_ok = !enabled && now - seat_stamp < kJoystickTimeout;
   const bool foot_ok = !enabled && now - foot_stamp < kJoystickTimeout;
-  target4_ = seat_ok ? std::clamp(apply_stick_deadband(seat.y), -1.0f, 1.0f) : 0.0f;
-  target5_ = foot_ok ? std::clamp(apply_stick_deadband(foot.y), -1.0f, 1.0f) : 0.0f;
+  target4_ =
+      seat_ok ? std::clamp(apply_stick_deadband(seat.y, kStickYDeadband), -1.0f, 1.0f) : 0.0f;
+  target5_ =
+      foot_ok ? std::clamp(apply_stick_deadband(foot.y, kStickYDeadband), -1.0f, 1.0f) : 0.0f;
 
   // Elevation brake (brk4): released only while the seat is being moved
   gpio_set_level(brk4, target4_ != 0.0f ? 1 : 0);
@@ -401,21 +403,21 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   // logger_.info("Joystick x={:.2f} y={:.2f} twist={:.2f} buttons={}", sample.x, sample.y,
   //              sample.twist, static_cast<uint32_t>(sample.buttons));
 
-  const float joyx = apply_stick_deadband(sample.x);
-  const float joyy = apply_stick_deadband(sample.y);
-  const float joyz = apply_stick_deadband(sample.twist);
+  const float joyx = apply_stick_deadband(sample.x, kStickXDeadband);
+  const float joyy = apply_stick_deadband(sample.y, kStickYDeadband);
+  const float joyz = apply_stick_deadband(sample.twist, kStickZDeadband);
 
   // map joystick axes to chair velocities based on drive mode.
   // currently bc GUI side not impl, by default in omni mode
   float cmd_vx, cmd_vy, cmd_omega;
   float mode_accel_omega, mode_decel_omega;
 
-  int mode = 1;
+  int mode = 0;
   if (mode == 0) {
     // wheelchair: Y=drive, X=turn, Z=strafe
     cmd_vy = joyy * max_vy;
     cmd_omega = joyx * max_turn;
-    cmd_vx = -joyz * max_vx_wc;
+    cmd_vx = joyz * max_vx_wc;
     mode_accel_omega = max_accel * OMEGA_ACCEL_BOOST;
     mode_decel_omega = max_decel * OMEGA_ACCEL_BOOST;
   } else {

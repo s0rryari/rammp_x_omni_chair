@@ -76,8 +76,12 @@ private:
   int brake_hold_ticks_{0};
 
   // joystick deadband
-  static constexpr float kStickDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
-  static float apply_stick_deadband(float v) { return std::fabs(v) < kStickDeadband ? 0.0f : v; }
+  static constexpr float kStickXDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
+  static constexpr float kStickYDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
+  static constexpr float kStickZDeadband = 0.40f; // twist needs to be more strict
+  static float apply_stick_deadband(float v, float deadband) {
+    return std::fabs(v) < deadband ? 0.0f : v;
+  }
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
   static constexpr float kMaxDuty = 0.9f;
@@ -108,7 +112,8 @@ private:
   const float max_v_mag = 0.95;
 
   // turning accel/decel boost so omega ramps as fast as linear motion
-  const float OMEGA_ACCEL_BOOST = 1.0;
+  const float OMEGA_ACCEL_BOOST =
+      1.5; // was 1.0; keeps pivot accel ≈ the same after a_max_accel 4.5 → 3.0
 
   // per-wheel direction-specific compensation.
   // strafe LEFT and RIGHT symmetrized (averaged) to match Square.txt.
@@ -133,11 +138,11 @@ private:
   const float W3_MIN_DUTY = 0.0;
 
   // acceleration limiting (in units per second).
-  const float a_max_accel = 4.5;
-  const float a_max_decel = 4.5;
-  const float a_hard_decel = 5.5;
-  const float a_max_reversal = 8.0;
-  const float a_start_accel = 6.0;
+  const float a_max_accel = 3.0;    // was 4.5
+  const float a_max_decel = 2.0;    // was 4.5
+  const float a_hard_decel = 3.0;   // was 5.5
+  const float a_max_reversal = 8.0; // unchanged
+  const float a_start_accel = 6.0;  // unchanged (no effect while capped by a_max_decel)
   const float START_ACCEL_RAMP_VEL = 0.2;
 
   // loop time conversion. accel values above are in units/sec.
