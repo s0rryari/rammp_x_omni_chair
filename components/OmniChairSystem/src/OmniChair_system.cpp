@@ -385,9 +385,9 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
   // centred, so a tap mid-drive cannot remap a stick that is being held.
   if (since_stick <= kJoystickTimeout) {
     const int wanted = (static_cast<uint32_t>(stick.buttons) & kOmniModeBit) ? 1 : 0;
-    const bool centred = apply_stick_deadband(stick.x) == 0.0f &&
-                         apply_stick_deadband(stick.y) == 0.0f &&
-                         apply_stick_deadband(stick.twist) == 0.0f;
+    const bool centred = apply_stick_deadband(stick.x, kStickXDeadband) == 0.0f &&
+                         apply_stick_deadband(stick.y, kStickYDeadband) == 0.0f &&
+                         apply_stick_deadband(stick.twist, kStickZDeadband) == 0.0f;
     if (wanted != mode_ && (centred || !enabled)) {
       mode_ = wanted;
       logger_.info("Drive mode: {}", mode_ == 0 ? "wheelchair" : "omni");
