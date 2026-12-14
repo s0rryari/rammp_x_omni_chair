@@ -148,9 +148,9 @@ int16_t OmniChairSystem::to_duty(float target) const {
 void OmniChairSystem::update_motors() {
   using Axis = espp::Basicmicro::Axis;
   std::error_code ec;
-  // wheel 1 = front      = MCP1 M2
-  // wheel 2 = rear left  = MCP2 M1
-  // wheel 3 = rear right = MCP1 M1
+  // wheel 1 = front      = MCP1 M2  target1
+  // wheel 2 = rear left  = MCP2 M1  target2
+  // wheel 3 = rear right = MCP1 M1  target3
   // seat elevation       = MCP2 M2
   // footrest             = MCP3 M1
   const auto seat_duty = static_cast<int16_t>(target4_ * kSeatMaxDuty * 32767.0f);
@@ -170,6 +170,7 @@ void OmniChairSystem::stop_motors() {
   pre_vxfilter = pre_vyfilter = pre_omegafilter = 0.0;
   wheel1 = wheel2 = wheel3 = 0.0f;
   prevWheel1 = prevWheel2 = prevWheel3 = 0.0f;
+  heading_hold_ = false;
 }
 
 void OmniChairSystem::config_gpio(gpio_num_t gpio_num) {
@@ -350,15 +351,17 @@ void OmniChairSystem::handle_joystick_message(const rammp::XYTwist &sample) {
 
 // Control task, ~50 Hz: drive on the latest sample, or stop if the joystick went quiet.
 bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
-
+  // IMU heading, read every tick; apply_stick uses it for heading hold
+  yaw_ok_ = false;
   if (imu_.ready()) {
     bno055_t &dev = imu_.device();
     const esp_err_t ret = bno055_get_readings(&dev, EULER_ANGLE);
-    if (ret != ESP_OK)
+    if (ret == ESP_OK) {
+      yaw_ = dev.euler_angle.yaw;
+      yaw_ok_ = true;
+    } else {
       logger_.error_rate_limited("IMU read failed: {}", esp_err_to_name(ret));
-    else
-      logger_.info_rate_limited("pitch={:.1f} roll={:.1f} yaw={:.1f}", dev.euler_angle.pitch,
-                                dev.euler_angle.roll, dev.euler_angle.yaw);
+    }
   }
 
   rammp::XYTwist stick{}, seat{}, foot{};
@@ -453,6 +456,7 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
     cmd_vy = joyy * max_vy;
     cmd_omega = joyx * max_turn;
     cmd_vx = joyz * max_vx_wc;
+
     mode_accel_omega = max_accel * OMEGA_ACCEL_BOOST;
     mode_decel_omega = max_decel * OMEGA_ACCEL_BOOST;
   } else {
@@ -522,10 +526,29 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   pre_vyfilter = vyfilter;
   pre_omegafilter = omegafilter;
 
+  // Heading hold: pure forward/back (no sideways or turn input) keeps the heading it
+  // started with. Added to the turn rate only, so it never feeds back into the filters.
+  const bool pure_y = joyy != 0.0f && joyx == 0.0f && joyz == 0.0f;
+  float omega_out = omegafilter;
+  if (yaw_ok_ && pure_y && std::fabs(omegafilter) < 0.02) {
+    if (!heading_hold_) {
+      heading_hold_ = true;
+      heading_target_ = yaw_;
+      logger_.info("Heading hold: target {:.1f} deg", heading_target_);
+    }
+    const float err = wrap180(heading_target_ - yaw_);
+    if (std::fabs(err) > kYawDeadband)
+      omega_out += kHeadingSign * std::clamp(kHeadingKp * err, -kHeadingMaxCorr, kHeadingMaxCorr);
+    logger_.info_rate_limited("hold: target={:.1f} yaw={:.1f} err={:.1f}", heading_target_, yaw_,
+                              err);
+  } else {
+    heading_hold_ = false;
+  }
+
   // Inverse kinematics: (x, y, twist) -> each wheel's speed along its drive direction.
-  raw_w1 = -vxfilter * std::cos(alpha1) + vyfilter * std::sin(alpha1) - R * omegafilter;
-  raw_w2 = -vxfilter * std::cos(alpha2) + vyfilter * std::sin(alpha2) - R * omegafilter;
-  raw_w3 = -vxfilter * std::cos(alpha3) + vyfilter * std::sin(alpha3) - R * omegafilter;
+  raw_w1 = -vxfilter * std::cos(alpha1) + vyfilter * std::sin(alpha1) - R * omega_out;
+  raw_w2 = -vxfilter * std::cos(alpha2) + vyfilter * std::sin(alpha2) - R * omega_out;
+  raw_w3 = -vxfilter * std::cos(alpha3) + vyfilter * std::sin(alpha3) - R * omega_out;
 
   // strafe blend factor
   float totalV = std::fabs(vxfilter) + std::fabs(vyfilter);

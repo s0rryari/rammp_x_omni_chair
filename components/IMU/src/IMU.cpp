@@ -26,7 +26,7 @@ bool IMU::init(i2c_master_bus_handle_t bus) {
     return false;
   }
 
-  err = bno055_configure(&bno055_, NDOF_MODE, ACC_MG | GY_RPS | EUL_DEG);
+  err = bno055_configure(&bno055_, IMU_MODE, ACC_MG | GY_RPS | EUL_DEG);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "bno055_configure failed: %s", esp_err_to_name(err));
     return false;

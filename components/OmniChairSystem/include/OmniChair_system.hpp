@@ -77,11 +77,24 @@ private:
   int brake_hold_ticks_{0};
 
   // joystick deadband
-  static constexpr float kStickXDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
-  static constexpr float kStickYDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
+  static constexpr float kStickXDeadband = 0.20f; // stick rests at up to ~0.05; keep well above it
+  static constexpr float kStickYDeadband = 0.20f; // stick rests at up to ~0.05; keep well above it
   static constexpr float kStickZDeadband = 0.40f; // twist needs to be more strict
   static float apply_stick_deadband(float v, float deadband) {
     return std::fabs(v) < deadband ? 0.0f : v;
+  }
+
+  // heading hold for pure forward/back driving
+  static constexpr float kYawDeadband = 1.0f;     // degrees of drift ignored
+  static constexpr float kHeadingKp = 0.02f;      // omega per degree of error
+  static constexpr float kHeadingMaxCorr = 0.25f; // cap on the correction (max_omega is ~1.26)
+  static constexpr float kHeadingSign = 1.0f;     // flip to -1.0f if it corrects the wrong way
+  static float wrap180(float deg) {
+    while (deg > 180.0f)
+      deg -= 360.0f;
+    while (deg < -180.0f)
+      deg += 360.0f;
+    return deg;
   }
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
@@ -178,6 +191,12 @@ private:
   float target4_{0.0f}; // seat elevation
   float target5_{0.0f}; // footrest elevation
   int mode_{0};         // 0 = wheelchair, 1 = omni; control task only
+
+  // IMU heading hold state; control task only
+  float yaw_{0.0f};            // degrees, 0..360, latest reading
+  bool yaw_ok_{false};         // this tick's IMU reading is good
+  bool heading_hold_{false};   // currently holding a heading
+  float heading_target_{0.0f}; // degrees, heading captured when the hold started
 
   std::mutex joystick_mutex_;
   rammp::XYTwist latest_joystick_{};
