@@ -49,6 +49,13 @@ private:
   float chooseComp(float pos, float neg, float value);
   float limitAcceleration(float previous, float target, float accelLimit, float decelLimit);
   float applyDeadband(float w, float minDuty);
+
+  // data logging functions
+  bool start_log_session();
+  void log_row();
+  void stop_log_session();
+  FILE *log_file_ = nullprt; // open CSV for the current session, nullptr when not logging
+
   // RoboClaw wiring (S1 = controller RX <- our TX, S2 = controller TX -> our RX)
   static constexpr int kUartBaud = 115200;
   static constexpr uart_port_t kMcp1Port = UART_NUM_1;

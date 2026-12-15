@@ -20,6 +20,9 @@ bool OmniChairSystem::start() {
   config_gpio(brk3);
   config_gpio(brk4);
 
+  // for data logging
+  bool sd_ok = espp::Esp32P4Eth::get().initialize_sdcard({.format_if_mount_failed = false});
+
   // RoboClaws take a while to boot after power-on; give them time before talking to them
   std::this_thread::sleep_for(3s);
 
@@ -233,6 +236,38 @@ float OmniChairSystem::applyDeadband(float w, float minDuty) {
   if (w < -0.001)
     return -minDuty + w * (1.0 - minDuty);
   return 0.0;
+}
+
+bool OmniChairSystem::start_log_session() {
+  if (!espp::Esp32P4Eth::get().is_sd_card_available())
+    return false;
+  mkdir("/sdcard/logs", 0775); // fine if it already exists
+
+  char path[48];
+  for (int i = 0; i < 10000; ++i) {
+    snprintf(path, sizeof(path), "/sdcard/logs/LOG%04d.CSV", i);
+    struct stat st;
+    if (stat(path, &st) != 0)
+      break; // this name isn't taken yet, so use it
+  }
+  log_file_ = fopen(path, "w");
+  if (!log_file_)
+    return false;
+  fprintf(log_file_, "t_ms,state,profile,joy_x,joy_y,joy_twist\n"); // header row
+  return true;
+}
+
+void OmniChairSystem::log_row() {
+  if (!log_file_)
+    return;
+  fprintf(log_file_, "%lld,%d,%d,%.3f,%.3f,%.3f\n", t_ms, state, profile, x, y, twist);
+}
+
+void OmniChairSystem::stop_log_session() {
+  if (log_file_) {
+    fclose(log_file_);
+    log_file_ = nullptr;
+  }
 }
 
 bool OmniChairSystem::init_ethernet() {
