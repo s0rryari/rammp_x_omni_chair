@@ -20,8 +20,8 @@ bool OmniChairSystem::start() {
   config_gpio(brk3);
   config_gpio(brk4);
 
-  // for data logging
-  bool sd_ok = espp::Esp32P4Eth::get().initialize_sdcard({.format_if_mount_failed = false});
+  // for data logging; optional, the chair drives without a card
+  init_sdcard();
 
   // RoboClaws take a while to boot after power-on; give them time before talking to them
   std::this_thread::sleep_for(3s);
@@ -238,10 +238,40 @@ float OmniChairSystem::applyDeadband(float w, float minDuty) {
   return 0.0;
 }
 
+// The SD pins (GPIO 39-44) share VDD_IO_5 / LDO channel 4 with the brakes, which
+// init_io_power() already holds at 3.3 V. The BSP's initialize_sdcard() would try to
+// acquire that channel again and fail, so mount the card here as externally powered.
+bool OmniChairSystem::init_sdcard() {
+  espp::SdCard::SdmmcConfig sdmmc;
+  sdmmc.slot = SDMMC_HOST_SLOT_0;
+  sdmmc.bus_width = 4;
+  sdmmc.clk = GPIO_NUM_43; // pins as in esp32-p4-eth.hpp
+  sdmmc.cmd = GPIO_NUM_44;
+  sdmmc.d0 = GPIO_NUM_39;
+  sdmmc.d1 = GPIO_NUM_40;
+  sdmmc.d2 = GPIO_NUM_41;
+  sdmmc.d3 = GPIO_NUM_42;
+  sdmmc.frequency_khz = SDMMC_FREQ_HIGHSPEED;
+  sdmmc.ldo_channel = -1; // powered by init_io_power()
+
+  sdcard_ = std::make_unique<espp::SdCard>(
+      espp::SdCard::Config{.interface = sdmmc, .mount_point = "/sdcard"});
+  std::error_code ec;
+  if (!sdcard_->initialize(ec)) {
+    logger_.warn("SD card not mounted: {}", ec.message());
+    sdcard_.reset();
+    return false;
+  }
+  logger_.info("SD card mounted");
+  return true;
+}
+
 bool OmniChairSystem::start_log_session() {
-  if (!espp::Esp32P4Eth::get().is_sd_card_available())
+  if (!sdcard_ || !sdcard_->is_mounted())
     return false;
   mkdir("/sdcard/logs", 0775); // fine if it already exists
+
+  log_start_ = std::chrono::steady_clock::now();
 
   char path[48];
   for (int i = 0; i < 10000; ++i) {
@@ -253,14 +283,14 @@ bool OmniChairSystem::start_log_session() {
   log_file_ = fopen(path, "w");
   if (!log_file_)
     return false;
-  fprintf(log_file_, "t_ms,state,profile,joy_x,joy_y,joy_twist\n"); // header row
+  fprintf(log_file_, "t_ms,joy_x,joy_y,joy_twist\n"); // header row
   return true;
 }
 
-void OmniChairSystem::log_row() {
+void OmniChairSystem::log_row(long long t_ms, float x, float y, float z) {
   if (!log_file_)
     return;
-  fprintf(log_file_, "%lld,%d,%d,%.3f,%.3f,%.3f\n", t_ms, state, profile, x, y, twist);
+  fprintf(log_file_, "%lld,%.3f,%.3f,%.3f\n", t_ms, x, y, z);
 }
 
 void OmniChairSystem::stop_log_session() {
@@ -450,6 +480,23 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
     if (!status_pub_->publish(s))
       logger_.warn("Failed to publish MibStatus");
   }
+
+  // in control_loop(), after state_ is final for this tick
+  static State last_log_state = State::IDLE;
+  const State s = state_;
+  if (s != last_log_state) {
+    if (s == State::ENABLED) {
+      if (!start_log_session()) // IDLE -> ENABLED: new CSV
+        logger_.warn("Data logging not started (no SD card?)");
+    } else {
+      stop_log_session(); // ENABLED -> IDLE: close it (DISABLE or joystick timeout)
+    }
+    last_log_state = s;
+  }
+  const long long t_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(now - log_start_).count();
+
+  log_row(t_ms, stick.x, stick.y, stick.twist); // no-op when no file is open
 
   std::unique_lock<std::mutex> lock(m);
   cv.wait_for(lock, 20ms);

@@ -4,9 +4,11 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <numbers>
+#include <sys/stat.h>
 
 #include "base_component.hpp"
 #include "basicmicro.hpp"
@@ -17,6 +19,7 @@
 #include "messages.hpp"
 #include "rtps_participant.hpp"
 #include "rtps_pubsub.hpp"
+#include "sdcard.hpp"
 #include "task.hpp"
 
 class OmniChairSystem : public espp::BaseComponent {
@@ -51,10 +54,13 @@ private:
   float applyDeadband(float w, float minDuty);
 
   // data logging functions
+  bool init_sdcard();
   bool start_log_session();
-  void log_row();
+  void log_row(long long t_ms, float x, float y, float z);
   void stop_log_session();
-  FILE *log_file_ = nullprt; // open CSV for the current session, nullptr when not logging
+  FILE *log_file_ = nullptr; // open CSV for the current session, nullptr when not logging
+  std::chrono::steady_clock::time_point log_start_{}; // when the current session began
+  std::unique_ptr<espp::SdCard> sdcard_;              // nullptr if no card mounted
 
   // RoboClaw wiring (S1 = controller RX <- our TX, S2 = controller TX -> our RX)
   static constexpr int kUartBaud = 115200;
