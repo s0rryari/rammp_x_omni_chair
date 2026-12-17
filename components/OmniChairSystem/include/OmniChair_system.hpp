@@ -85,9 +85,9 @@ private:
   }
 
   // heading hold for pure forward/back driving
-  static constexpr float kYawDeadband = 1.0f;     // degrees of drift ignored
-  static constexpr float kHeadingKp = 0.02f;      // omega per degree of error
-  static constexpr float kHeadingMaxCorr = 0.25f; // cap on the correction (max_omega is ~1.26)
+  static constexpr float kYawDeadband = 0.5f;     // degrees of drift ignored
+  static constexpr float kHeadingKp = 0.04f;      // omega per degree of error
+  static constexpr float kHeadingMaxCorr = 0.35f; // cap on the correction (max_omega is ~1.26)
   static constexpr float kHeadingSign = 1.0f;     // flip to -1.0f if it corrects the wrong way
   static float wrap180(float deg) {
     while (deg > 180.0f)

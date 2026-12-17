@@ -454,14 +454,14 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
   if (mode_ == 0) {
     // wheelchair: Y=drive, X=turn, Z=strafe
     cmd_vy = joyy * max_vy;
-    cmd_omega = joyx * max_turn;
     cmd_vx = joyz * max_vx_wc;
+    cmd_omega = joyx * max_turn;
 
     mode_accel_omega = max_accel * OMEGA_ACCEL_BOOST;
     mode_decel_omega = max_decel * OMEGA_ACCEL_BOOST;
   } else {
-    cmd_vx = joyx * max_vx_omni;
     cmd_vy = joyy * max_vy;
+    cmd_vx = joyx * max_vx_omni;
     cmd_omega = joyz * max_omega;
 
     mode_accel_omega = max_accel * OMEGA_ACCEL_BOOST * 0.8;
@@ -528,9 +528,11 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
 
   // Heading hold: pure forward/back (no sideways or turn input) keeps the heading it
   // started with. Added to the turn rate only, so it never feeds back into the filters.
-  const bool pure_y = joyy != 0.0f && joyx == 0.0f && joyz == 0.0f;
+  const bool pure_y = cmd_vy != 0.0f && cmd_vx == 0.0f && cmd_omega == 0.0f; // forward/back
+  const bool pure_x = cmd_vx != 0.0f && cmd_vy == 0.0f && cmd_omega == 0.0f; // strafe
+
   float omega_out = omegafilter;
-  if (yaw_ok_ && pure_y && std::fabs(omegafilter) < 0.02) {
+  if (yaw_ok_ && (pure_y || pure_x) && std::fabs(omegafilter) < 0.02) {
     if (!heading_hold_) {
       heading_hold_ = true;
       heading_target_ = yaw_;
