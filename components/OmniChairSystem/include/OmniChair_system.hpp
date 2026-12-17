@@ -10,6 +10,7 @@
 #include <numbers>
 #include <sys/stat.h>
 
+#include "IMU.hpp"
 #include "base_component.hpp"
 #include "basicmicro.hpp"
 #include "driver/gpio.h"
@@ -89,8 +90,25 @@ private:
   int brake_hold_ticks_{0};
 
   // joystick deadband
-  static constexpr float kStickDeadband = 0.10f; // stick rests at up to ~0.05; keep well above it
-  static float apply_stick_deadband(float v) { return std::fabs(v) < kStickDeadband ? 0.0f : v; }
+  static constexpr float kStickXDeadband = 0.20f; // stick rests at up to ~0.05; keep well above it
+  static constexpr float kStickYDeadband = 0.20f; // stick rests at up to ~0.05; keep well above it
+  static constexpr float kStickZDeadband = 0.40f; // twist needs to be more strict
+  static float apply_stick_deadband(float v, float deadband) {
+    return std::fabs(v) < deadband ? 0.0f : v;
+  }
+
+  // heading hold for pure forward/back driving
+  static constexpr float kYawDeadband = 0.5f;     // degrees of drift ignored
+  static constexpr float kHeadingKp = 0.04f;      // omega per degree of error
+  static constexpr float kHeadingMaxCorr = 0.35f; // cap on the correction (max_omega is ~1.26)
+  static constexpr float kHeadingSign = 1.0f;     // flip to -1.0f if it corrects the wrong way
+  static float wrap180(float deg) {
+    while (deg > 180.0f)
+      deg -= 360.0f;
+    while (deg < -180.0f)
+      deg += 360.0f;
+    return deg;
+  }
 
   /// Share of full power a target of 1.0 reaches. Start low; raise once it drives safely.
   static constexpr float kMaxLowDuty = 0.3f;
@@ -128,7 +146,8 @@ private:
   const float max_v_mag = 0.95;
 
   // turning accel/decel boost so omega ramps as fast as linear motion
-  const float OMEGA_ACCEL_BOOST = 1.0;
+  const float OMEGA_ACCEL_BOOST =
+      1.5; // was 1.0; keeps pivot accel ≈ the same after a_max_accel 4.5 → 3.0
 
   // per-wheel direction-specific compensation.
   // strafe LEFT and RIGHT symmetrized (averaged) to match Square.txt.
@@ -153,11 +172,11 @@ private:
   const float W3_MIN_DUTY = 0.0;
 
   // acceleration limiting (in units per second).
-  const float a_max_accel = 4.5;
-  const float a_max_decel = 4.5;
-  const float a_hard_decel = 5.5;
-  const float a_max_reversal = 8.0;
-  const float a_start_accel = 6.0;
+  const float a_max_accel = 3.0;    // was 4.5
+  const float a_max_decel = 2.0;    // was 4.5
+  const float a_hard_decel = 3.0;   // was 5.5
+  const float a_max_reversal = 8.0; // unchanged
+  const float a_start_accel = 6.0;  // unchanged (no effect while capped by a_max_decel)
   const float START_ACCEL_RAMP_VEL = 0.2;
 
   // loop time conversion. accel values above are in units/sec.
@@ -186,6 +205,12 @@ private:
   float target5_{0.0f}; // footrest elevation
   int mode_{0};         // 0 = wheelchair, 1 = omni; control task only
 
+  // IMU heading hold state; control task only
+  float yaw_{0.0f};            // degrees, 0..360, latest reading
+  bool yaw_ok_{false};         // this tick's IMU reading is good
+  bool heading_hold_{false};   // currently holding a heading
+  float heading_target_{0.0f}; // degrees, heading captured when the hold started
+
   std::mutex joystick_mutex_;
   rammp::XYTwist latest_joystick_{};
   std::chrono::steady_clock::time_point last_joystick_time_{};
@@ -201,6 +226,7 @@ private:
   std::unique_ptr<espp::Basicmicro> mcp1_;
   std::unique_ptr<espp::Basicmicro> mcp2_;
   std::unique_ptr<espp::Basicmicro> mcp3_;
+  IMU imu_;
   std::unique_ptr<espp::RtpsParticipant> rtps_participant_;
   std::unique_ptr<espp::Subscriber<rammp::XYTwist>> joystick_subscriber_;
   std::unique_ptr<espp::Subscriber<rammp::XYTwist>> seat_subscriber_;
