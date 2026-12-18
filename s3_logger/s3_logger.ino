@@ -1,7 +1,8 @@
 // OmniChair Wi-Fi logger for an ESP32-S3 (Arduino).
 //
-// The P4 sends one CSV line per control tick (~50 Hz) over UART:
-//   t_ms,joy_x,joy_y,joy_z,yaw_deg,vx_cmd,vy_cmd
+// The P4 sends one CSV line per control tick (~50 Hz) over UART (see send_telemetry()):
+//   t_ms,joy_x,joy_y,joy_z,yaw_deg,vx_cmd,vy_cmd,
+//   enc_front,enc_rl,enc_rr,spd_front,spd_rl,spd_rr,vx_meas,vy_meas,omega_meas,speed
 // This sketch only relays those lines live to the web page; nothing is stored on
 // the S3. The page itself records a debugging session and downloads it as a CSV,
 // so rows sent while the Wi-Fi is down are lost.
@@ -26,12 +27,12 @@ static const IPAddress kNetmask(255, 255, 255, 0);
 // UART from the P4: P4 GPIO 19 (TX) -> S3 GPIO 18 (RX), and GND -> GND
 static constexpr int kUartRxPin = 18;
 static constexpr int kUartTxPin = 17;         // not wired, the link is one-way
-static constexpr uint32_t kUartBaud = 115200; // must match kTelemetryBaud on the P4
-static constexpr int kFieldsPerRow = 7;
+static constexpr uint32_t kUartBaud = 230400; // must match kTelemetryBaud on the P4
+static constexpr int kFieldsPerRow = 17;
 
 static constexpr uint32_t kPushPeriodMs = 100;   // rows go to the browser in batches
 static constexpr uint32_t kStatusPeriodMs = 500; // link status to the browser
-static constexpr size_t kMaxPending = 4096;      // batch cap if the browser falls behind
+static constexpr size_t kMaxPending = 8192;      // batch cap if the browser falls behind
 
 AsyncWebServer server(80);
 AsyncEventSource events("/events");
@@ -89,7 +90,7 @@ void setup() {
 }
 
 void loop() {
-  static char line[160];
+  static char line[256];
   static size_t len = 0;
   while (Serial1.available()) {
     const char c = static_cast<char>(Serial1.read());

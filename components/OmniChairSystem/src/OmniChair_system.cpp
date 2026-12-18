@@ -200,6 +200,58 @@ bool OmniChairSystem::init_io_power() {
   return true;
 }
 
+void OmniChairSystem::read_encoders() {
+  using Axis = espp::Basicmicro::Axis;
+  std::error_code ec;
+
+  // front wheel on m2 port, right wheel on m1 port
+  uint32_t m1 = 0, m2 = 0;
+  if (mcp1_->read_encoders(m1, m2, ec)) {
+    enc1_ = static_cast<int>(m2); // enc reading for front
+    enc3_ = static_cast<int>(m1); // enc reading for right
+  } else {
+    logger_.error_rate_limited("MCP1 encoder read failed: {}", ec.message());
+  }
+
+  // left wheel on m1 port
+  int32_t c = 0;
+  if (mcp2_->read_encoder(Axis::M1, c, ec))
+    enc2_ = static_cast<int>(c); // enc reading for left
+  else
+    logger_.error_rate_limited("MCP2 encoder read failed: {}", ec.message());
+}
+
+void OmniChairSystem::read_speeds() {
+  using Axis = espp::Basicmicro::Axis;
+  std::error_code ec;
+
+  int32_t q_front = 0, q_rl = 0, q_rr = 0;       // counts per second, signed
+  if (!mcp1_->read_speed(Axis::M2, q_front, ec)) // front)
+    logger_.error_rate_limited("MCP1 M2 speed read failed: {}", ec.message());
+  if (!mcp2_->read_speed(Axis::M1, q_rl, ec)) // rear left);
+    logger_.error_rate_limited("MCP2 M1 speed read failed: {}", ec.message());
+  if (!mcp1_->read_speed(Axis::M1, q_rr, ec)) // rear right);
+    logger_.error_rate_limited("MCP1 M1 speed read failed: {}", ec.message());
+
+  speed1_ = static_cast<int>(q_front);
+  speed2_ = static_cast<int>(q_rl);
+  speed3_ = static_cast<int>(q_rr);
+
+  // convert to m/s
+  const float w_front = q_front * kMetresPerCount;
+  const float w_rl = q_rl * kMetresPerCount;
+  const float w_rr = -q_rr * kMetresPerCount;
+
+  vx_meas_ = (w_rl + w_rr - 2.0f * w_front) / 3.0f;
+  vy_meas_ = (w_rr - w_rl) / std::sqrt(3.0f);
+  omega_meas_ = -(w_front + w_rl + w_rr) / (3.0f * R);
+
+  speed_ = std::sqrt(vx_meas_ * vx_meas_ + vy_meas_ * vy_meas_);
+
+  logger_.info_rate_limited("Overall: {:.3f} m/s, Front: {}, Right: {}, Left: {}", speed_, speed1_,
+                            speed3_, speed2_);
+}
+
 float OmniChairSystem::filter(float rawValue, float w, float prevValue) {
   return w * rawValue + (1.0 - w) * prevValue;
 }
@@ -267,10 +319,14 @@ bool OmniChairSystem::init_telemetry() {
   return true;
 }
 
-// One line per tick: t_ms,joy_x,joy_y,joy_z,yaw_deg,vx_cmd,vy_cmd
+// One line per tick (17 fields, must match kFieldsPerRow in s3_logger.ino):
+//   t_ms,joy_x,joy_y,joy_z,yaw_deg,vx_cmd,vy_cmd,
+//   enc_front,enc_rl,enc_rr,spd_front,spd_rl,spd_rr,vx_meas,vy_meas,omega_meas,speed
 // yaw_deg is empty when this tick's IMU read failed. vx_cmd / vy_cmd are the commanded
-// strafe / forward velocities as a share of full motor power; the S3 page integrates them
-// with the yaw into the trajectory.
+// strafe / forward velocities as a share of full motor power. enc_* are raw encoder counts
+// and spd_* each wheel's rim speed in m/s, both as the RoboClaw reports them (+ = motor
+// forward). vx/vy_meas (m/s) and omega_meas (rad/s) are the chair velocity from the wheel
+// speeds; speed is the overall travel speed.
 void OmniChairSystem::send_telemetry(std::chrono::steady_clock::time_point now,
                                      const rammp::XYTwist &stick) {
   if (!telemetry_ok_)
@@ -281,9 +337,14 @@ void OmniChairSystem::send_telemetry(std::chrono::steady_clock::time_point now,
   if (yaw_ok_)
     snprintf(yaw, sizeof(yaw), "%.2f", yaw_);
   const double duty = max_duty();
-  char line[128];
-  const int n = snprintf(line, sizeof(line), "%lld,%.3f,%.3f,%.3f,%s,%.4f,%.4f\n", t_ms, stick.x,
-                         stick.y, stick.twist, yaw, vxfilter * duty, vyfilter * duty);
+  char line[256];
+  const int n =
+      snprintf(line, sizeof(line),
+               "%lld,%.3f,%.3f,%.3f,%s,%.4f,%.4f,%ld,%ld,%ld,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+               t_ms, stick.x, stick.y, stick.twist, yaw, vxfilter * duty, vyfilter * duty,
+               static_cast<long>(enc1_), static_cast<long>(enc2_), static_cast<long>(enc3_),
+               speed1_ * kMetresPerCount, speed2_ * kMetresPerCount, speed3_ * kMetresPerCount,
+               vx_meas_, vy_meas_, omega_meas_, speed_);
   if (n > 0 && n < static_cast<int>(sizeof(line)))
     uart_write_bytes(kTelemetryPort, line, n);
 }
@@ -483,7 +544,8 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
     if (!status_pub_->publish(s))
       logger_.warn("Failed to publish MibStatus");
   }
-
+  read_encoders();
+  read_speeds();
   send_telemetry(now, stick);
 
   std::unique_lock<std::mutex> lock(m);
@@ -588,13 +650,13 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
     if (!heading_hold_) {
       heading_hold_ = true;
       heading_target_ = yaw_;
-      logger_.info("Heading hold: target {:.1f} deg", heading_target_);
+      // logger_.info("Heading hold: target {:.1f} deg", heading_target_);
     }
     const float err = wrap180(heading_target_ - yaw_);
     if (std::fabs(err) > kYawDeadband)
       omega_out += kHeadingSign * std::clamp(kHeadingKp * err, -kHeadingMaxCorr, kHeadingMaxCorr);
-    logger_.info_rate_limited("hold: target={:.1f} yaw={:.1f} err={:.1f}", heading_target_, yaw_,
-                              err);
+    // logger_.info_rate_limited("hold: target={:.1f} yaw={:.1f} err={:.1f}", heading_target_, yaw_,
+    // err);
   } else {
     heading_hold_ = false;
   }

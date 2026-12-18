@@ -73,6 +73,11 @@ canvas { display: block; width: 100%; }
 .tooltip .sw { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
 .note { font-size: 12px; color: var(--text-muted); margin-top: 8px; }
 .settings label { color: var(--text-secondary); }
+.grid-even { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 900px) { .grid-even { grid-template-columns: minmax(0, 1fr); } }
+.scroll-x { overflow-x: auto; }
+select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--axis);
+  background: var(--surface-1); color: var(--text-primary); }
 </style>
 </head>
 <body class="viz-root">
@@ -107,9 +112,7 @@ canvas { display: block; width: 100%; }
         <canvas id="traj"></canvas>
         <div id="trajTip" class="tooltip"></div>
       </div>
-      <div class="note">Estimated by integrating the commanded speed along the IMU heading. It shows
-        veer caused by the chair rotating; sideways slip without rotation is not measured
-        (no wheel encoders). Up = the heading at reset.</div>
+      <div id="trajNote" class="note"></div>
     </section>
 
     <div>
@@ -130,12 +133,17 @@ canvas { display: block; width: 100%; }
 
       <section class="card settings">
         <h2>Trajectory settings</h2>
-        <div class="row"><label for="speed">Speed at 100% motor power</label>
-          <input id="speed" type="number" step="0.1" min="0.1"> <span class="muted">m/s</span></div>
+        <div class="row"><label for="source">Path from</label>
+          <select id="source">
+            <option value="enc">Wheel encoders (measured)</option>
+            <option value="cmd">Commanded speed (estimate)</option>
+          </select></div>
+        <div class="row" style="margin-top: 6px"><label for="speed">Speed at 100% motor power</label>
+          <input id="speed" type="number" step="0.1" min="0.1"> <span class="muted">m/s, commanded path only</span></div>
         <div class="row" style="margin-top: 6px"><label><input id="flipStrafe" type="checkbox"> Flip strafe direction</label></div>
         <div class="row"><label><input id="flipYaw" type="checkbox"> Flip turn direction (IMU mounted reversed)</label></div>
-        <div class="note">Calibrate the speed by driving a measured distance. Check the flips by
-          strafing right and turning right: both should draw to the right.</div>
+        <div class="note">Check the flips by strafing right and turning right: both should draw to
+          the right. Changing a setting redraws the path since the last reset.</div>
       </section>
 
       <section class="card">
@@ -152,6 +160,31 @@ canvas { display: block; width: 100%; }
     </div>
   </div>
 
+  <div class="grid-even">
+    <section class="card">
+      <h2>Measured chair velocity (wheel encoders)</h2>
+      <table class="stats">
+        <tr><td>Overall speed</td><td id="mSpeed">&ndash;</td></tr>
+        <tr><td>Forward (vy)</td><td id="mFwd">&ndash;</td></tr>
+        <tr><td>Strafe (vx, right +)</td><td id="mRight">&ndash;</td></tr>
+        <tr><td>Direction of travel</td><td id="mDir">&ndash;</td></tr>
+        <tr><td>Turn rate (encoders)</td><td id="mTurn">&ndash;</td></tr>
+      </table>
+    </section>
+    <section class="card">
+      <h2>Wheels</h2>
+      <table>
+        <thead><tr><th>Wheel</th><th>Encoder (counts)</th><th>Speed (m/s)</th></tr></thead>
+        <tbody>
+          <tr><td>Front (MCP1 M2)</td><td id="eF">&ndash;</td><td id="wF">&ndash;</td></tr>
+          <tr><td>Rear left (MCP2 M1)</td><td id="eL">&ndash;</td><td id="wL">&ndash;</td></tr>
+          <tr><td>Rear right (MCP1 M1)</td><td id="eR">&ndash;</td><td id="wR">&ndash;</td></tr>
+        </tbody>
+      </table>
+      <div class="note">As the RoboClaws report them: + = that motor's forward direction.</div>
+    </section>
+  </div>
+
   <section class="card">
     <h2>Joystick</h2>
     <div class="legend">
@@ -166,6 +199,19 @@ canvas { display: block; width: 100%; }
   </section>
 
   <section class="card">
+    <h2>Measured velocity (m/s)</h2>
+    <div class="legend">
+      <span><span class="sw" style="background: var(--series-1)"></span>Overall speed<b id="lS">&ndash;</b></span>
+      <span><span class="sw" style="background: var(--series-2)"></span>Forward<b id="lF">&ndash;</b></span>
+      <span><span class="sw" style="background: var(--series-3)"></span>Strafe (right +)<b id="lR">&ndash;</b></span>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="vel" class="series-chart"></canvas>
+      <div id="velTip" class="tooltip"></div>
+    </div>
+  </section>
+
+  <section class="card">
     <h2>Heading change since reset (&deg;, right +)</h2>
     <div class="chart-wrap">
       <canvas id="head" class="series-chart"></canvas>
@@ -175,10 +221,12 @@ canvas { display: block; width: 100%; }
 
   <section class="card">
     <h2>Latest rows</h2>
-    <table>
-      <thead><tr><th>t_ms</th><th>joy_x</th><th>joy_y</th><th>joy_z</th><th>yaw_deg</th><th>vx_cmd</th><th>vy_cmd</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
+    <div class="scroll-x">
+      <table>
+        <thead><tr id="rowsHead"></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
   </section>
 </main>
 
@@ -188,19 +236,30 @@ const WINDOW_MS = 10000;     // time-series charts show the last 10 s
 const MAX_TRAJ_ROWS = 180000; // ~1 h at 50 Hz kept for redrawing after a settings change
 
 // ---------- settings (kept in the browser) ----------
-const settings = { speed: 1.0, flipStrafe: false, flipYaw: false };
+const settings = { source: 'enc', speed: 1.0, flipStrafe: false, flipYaw: false };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('omnichair-settings') || '{}')); } catch (e) {}
+$('source').value = settings.source;
 $('speed').value = settings.speed;
 $('flipStrafe').checked = settings.flipStrafe;
 $('flipYaw').checked = settings.flipYaw;
 function saveSettings() {
+  settings.source = $('source').value;
   settings.speed = parseFloat($('speed').value) > 0 ? parseFloat($('speed').value) : 1.0;
   settings.flipStrafe = $('flipStrafe').checked;
   settings.flipYaw = $('flipYaw').checked;
   localStorage.setItem('omnichair-settings', JSON.stringify(settings));
+  trajNote();
   rebuildTrajectory();
+  updateText();
 }
-['speed', 'flipStrafe', 'flipYaw'].forEach((id) => $(id).addEventListener('change', saveSettings));
+function trajNote() {
+  $('trajNote').textContent = settings.source === 'enc'
+    ? 'Measured wheel velocity integrated along the IMU heading. Up = the heading at reset.'
+    : 'Estimated by integrating the commanded speed along the IMU heading: shows veer from the ' +
+      'chair rotating, not wheel slip. Up = the heading at reset.';
+}
+trajNote();
+['source', 'speed', 'flipStrafe', 'flipYaw'].forEach((id) => $(id).addEventListener('change', saveSettings));
 
 // ---------- data ----------
 let trajRows = [];   // rows since the last reset, to redraw the path when settings change
@@ -213,8 +272,8 @@ let dirty = true;
 function wrap180(d) { while (d > 180) d -= 360; while (d < -180) d += 360; return d; }
 function newPose() { return { x: 0, y: 0, h: 0, dist: 0, yaw0: null, lastT: null, t0: null, pts: [{ x: 0, y: 0, t: 0, h: 0 }] }; }
 
-// Dead reckoning: heading from the IMU (relative to the first reading), speed from the
-// commanded velocity. x = right, y = forward, both relative to the pose at reset.
+// Dead reckoning: heading from the IMU (relative to the first reading), velocity from the
+// wheel encoders or the commanded speed. x = right, y = forward, relative to the pose at reset.
 function stepPose(p, r) {
   if (p.t0 === null) p.t0 = r.t;
   if (!Number.isNaN(r.yaw)) {
@@ -224,8 +283,9 @@ function stepPose(p, r) {
   if (p.lastT !== null) {
     let dt = (r.t - p.lastT) / 1000;
     if (dt < 0 || dt > 0.25) dt = 0; // P4 restarted or rows were lost: don't jump
-    const fwd = r.vy * settings.speed;
-    const right = r.vx * settings.speed * (settings.flipStrafe ? -1 : 1);
+    const enc = settings.source === 'enc';
+    const fwd = enc ? r.mvy : r.vy * settings.speed;
+    const right = (enc ? r.mvx : r.vx * settings.speed) * (settings.flipStrafe ? -1 : 1);
     const a = p.h * Math.PI / 180;
     const dx = (fwd * Math.sin(a) + right * Math.cos(a)) * dt;
     const dy = (fwd * Math.cos(a) - right * Math.sin(a)) * dt;
@@ -241,11 +301,13 @@ function resetTrajectory() { trajRows = []; rebuildTrajectory(); }
 
 function handleRow(line) {
   const f = line.split(',');
-  if (f.length !== 7) return;
-  const r = { line, t: +f[0], jx: +f[1], jy: +f[2], jz: +f[3], yaw: f[4] === '' ? NaN : +f[4], vx: +f[5], vy: +f[6] };
+  if (f.length !== 17) return;
+  const r = { line, t: +f[0], jx: +f[1], jy: +f[2], jz: +f[3], yaw: f[4] === '' ? NaN : +f[4], vx: +f[5], vy: +f[6],
+    ef: +f[7], el: +f[8], er: +f[9], wf: +f[10], wl: +f[11], wr: +f[12],
+    mvx: +f[13], mvy: +f[14], mw: +f[15], sp: +f[16] };
   if (trajRows.length < MAX_TRAJ_ROWS) trajRows.push(r);
   stepPose(pose, r);
-  samples.push({ t: r.t, jx: r.jx, jy: r.jy, jz: r.jz, h: pose.h });
+  samples.push({ t: r.t, jx: r.jx, jy: r.jy, jz: r.jz, h: pose.h, sp: r.sp, fwd: r.mvy, right: right(r) });
   while (samples.length && (samples[0].t < r.t - WINDOW_MS - 2000 || samples[0].t > r.t)) samples.shift();
   recent.push(r);
   if (recent.length > 12) recent.shift();
@@ -280,7 +342,9 @@ function applyStatus(s) {
 }
 
 // ---------- debugging session: recorded in this page only, nothing is kept on the S3 ----------
-const CSV_HEADER = 't_ms,joy_x,joy_y,joy_z,yaw_deg,vx_cmd,vy_cmd';
+const CSV_HEADER = 't_ms,joy_x,joy_y,joy_z,yaw_deg,vx_cmd,vy_cmd,' +
+  'enc_front,enc_rl,enc_rr,spd_front,spd_rl,spd_rr,vx_meas,vy_meas,omega_meas,speed';
+$('rowsHead').innerHTML = CSV_HEADER.split(',').map((h) => '<th>' + h + '</th>').join('');
 let rec = null; // { name, lines, t0, lastT, gaps } while debugging is enabled
 
 function showMsg(text, error) { $('msg').textContent = text; $('msg').className = error ? 'msg error' : 'msg'; }
@@ -341,6 +405,7 @@ function veerText(p) {
   const ang = Math.abs(Math.atan2(fwd, Math.abs(right)) * 180 / Math.PI);
   return f2(Math.abs(fwd)) + ' m ' + (fwd >= 0 ? 'forward' : 'back') + ' over ' + f2(Math.abs(right)) + ' m (' + ang.toFixed(1) + '°)';
 }
+const right = (r) => r.mvx * (settings.flipStrafe ? -1 : 1); // measured strafe, right +
 function updateText() {
   $('sFwd').textContent = f2(pose.y) + ' m';
   $('sRight').textContent = f2(pose.x) + ' m';
@@ -354,6 +419,20 @@ function updateText() {
   $('vZ').textContent = latest.jz.toFixed(3); $('lZ').textContent = latest.jz.toFixed(2);
   $('vYaw').textContent = Number.isNaN(latest.yaw) ? 'no reading' : latest.yaw.toFixed(1) + '°';
   $('vCmd').textContent = (latest.vx * 100).toFixed(0) + '% / ' + (latest.vy * 100).toFixed(0) + '%';
+  const rt = right(latest), f3 = (v) => v.toFixed(3);
+  $('mSpeed').textContent = f3(latest.sp) + ' m/s';
+  $('mFwd').textContent = f3(latest.mvy) + ' m/s';
+  $('mRight').textContent = f3(rt) + ' m/s';
+  if (latest.sp < 0.02) $('mDir').textContent = 'stopped';
+  else {
+    const dir = Math.atan2(rt, latest.mvy) * 180 / Math.PI; // 0 = straight ahead
+    $('mDir').textContent = Math.abs(dir).toFixed(1) + '\u00b0 ' + (dir >= 0 ? 'right' : 'left') + ' of straight ahead';
+  }
+  $('mTurn').textContent = (latest.mw * 180 / Math.PI).toFixed(1) + '\u00b0/s';
+  $('eF').textContent = latest.ef.toLocaleString(); $('wF').textContent = f3(latest.wf);
+  $('eL').textContent = latest.el.toLocaleString(); $('wL').textContent = f3(latest.wl);
+  $('eR').textContent = latest.er.toLocaleString(); $('wR').textContent = f3(latest.wr);
+  $('lS').textContent = latest.sp.toFixed(2); $('lF').textContent = latest.mvy.toFixed(2); $('lR').textContent = rt.toFixed(2);
   $('rows').innerHTML = recent.slice().reverse().map((r) =>
     '<tr>' + r.line.split(',').map((v) => '<td>' + v + '</td>').join('') + '</tr>').join('');
 }
@@ -492,6 +571,16 @@ function drawAll() {
     { name: 'z', color: C.s3, get: (p) => p.jz },
   ], -1, 1, [-1, -0.5, 0, 0.5, 1], (v, exact) => (exact ? v.toFixed(2) : String(v)), C);
 
+  let mv = 0.5; // m/s, grows with the data
+  for (const p of samples) mv = Math.max(mv, Math.abs(p.sp) * 1.2, Math.abs(p.fwd) * 1.2, Math.abs(p.right) * 1.2);
+  const vstep = niceStep(mv / 2), vtop = Math.ceil(mv / vstep) * vstep, vticks = [];
+  for (let v = -vtop; v <= vtop + 1e-9; v += vstep) vticks.push(+v.toFixed(6));
+  drawSeries('vel', [
+    { name: 'speed', color: C.s1, get: (p) => p.sp },
+    { name: 'forward', color: C.s2, get: (p) => p.fwd },
+    { name: 'strafe', color: C.s3, get: (p) => p.right },
+  ], -vtop, vtop, vticks, (v, exact) => (exact ? v.toFixed(3) : String(v)), C);
+
   let m = 5;
   for (const p of samples) m = Math.max(m, Math.abs(p.h) * 1.2);
   const step = niceStep(m / 2), top = Math.ceil(m / step) * step, ticks = [];
@@ -500,7 +589,7 @@ function drawAll() {
     (v, exact) => (exact ? v.toFixed(1) : String(v)) + '°', C);
 }
 
-for (const id of ['traj', 'joy', 'head']) {
+for (const id of ['traj', 'joy', 'vel', 'head']) {
   const c = $(id);
   c.addEventListener('mousemove', (e) => { const r = c.getBoundingClientRect(); hover[id] = { x: e.clientX - r.left, y: e.clientY - r.top }; dirty = true; });
   c.addEventListener('mouseleave', () => { hover[id] = null; dirty = true; });

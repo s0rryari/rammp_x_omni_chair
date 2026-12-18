@@ -13,7 +13,7 @@ the data, and the page in the browser does the recording.
 | GPIO 19 (UART4 TX) | GPIO 18 (RX) |
 | GND | GND |
 
-One-way, 115200 baud, 3.3 V on both sides. The pins are `kTelemetryTxPin` in
+One-way, 230400 baud, 3.3 V on both sides. The pins are `kTelemetryTxPin` in
 `components/OmniChairSystem/include/OmniChair_system.hpp` and `kUartRxPin` in
 `s3_logger.ino` if you need to move them.
 
@@ -39,22 +39,33 @@ The session only exists in that browser tab until it downloads: closing or
 reloading the tab loses it (the page asks first), and rows sent while the Wi-Fi is
 down are lost. The REC badge counts these as **gaps**.
 
-CSV columns: `t_ms` (from the start of the session), `joy_x`, `joy_y`, `joy_z`,
-`yaw_deg` (empty if that tick's IMU read failed), `vx_cmd`, `vy_cmd` (commanded
-strafe / forward as a share of full motor power).
+CSV columns:
+
+| Column | Meaning |
+|---|---|
+| `t_ms` | ms from the start of the session |
+| `joy_x`, `joy_y`, `joy_z` | joystick, -1..1 |
+| `yaw_deg` | IMU heading, empty if that tick's read failed |
+| `vx_cmd`, `vy_cmd` | commanded strafe / forward, share of full motor power |
+| `enc_front`, `enc_rl`, `enc_rr` | raw encoder counts (front, rear left, rear right) |
+| `spd_front`, `spd_rl`, `spd_rr` | wheel rim speed in m/s, + = that motor's forward |
+| `vx_meas`, `vy_meas` | measured strafe / forward of the chair, m/s |
+| `omega_meas` | measured turn rate from the encoders, rad/s |
+| `speed` | measured overall travel speed, m/s |
 
 ## Trajectory
 
-The path is dead reckoning: commanded speed integrated along the IMU heading,
-starting at the origin facing up. It shows veer from the chair rotating, which is
-the main effect when driving forward/back or strafing. Sideways slip without any
-rotation is not measured (there are no wheel encoders), so treat distances as
-estimates.
+The path is dead reckoning starting at the origin facing up: velocity integrated
+along the IMU heading. **Path from** picks the velocity:
+
+- **Wheel encoders (measured)**, the default: the chair velocity worked out from the
+  three wheel speeds, so wheel-speed differences that make the chair veer show up.
+- **Commanded speed (estimate)**: what the controller asked for. It only shows veer
+  from the chair rotating, and needs **Speed at 100% motor power** set by driving a
+  measured distance.
 
 Before trusting it:
 
-- Set **Speed at 100% motor power** by driving a measured distance and adjusting
-  until the page matches.
 - Strafe right: the path should go right, otherwise tick **Flip strafe direction**.
 - Turn right: the heading change should be positive, otherwise tick **Flip turn
   direction** (the IMU is mounted the other way up).
