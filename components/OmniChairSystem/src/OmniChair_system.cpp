@@ -20,8 +20,8 @@ bool OmniChairSystem::start() {
   config_gpio(brk3);
   config_gpio(brk4);
 
-  // for data logging; optional, the chair drives without a card
-  init_sdcard();
+  // live data to the S3 Wi-Fi logger; optional, the chair drives without it
+  init_telemetry();
 
   // RoboClaws take a while to boot after power-on; give them time before talking to them
   std::this_thread::sleep_for(3s);
@@ -241,66 +241,51 @@ float OmniChairSystem::applyDeadband(float w, float minDuty) {
   return 0.0;
 }
 
-// The SD pins (GPIO 39-44) share VDD_IO_5 / LDO channel 4 with the brakes, which
-// init_io_power() already holds at 3.3 V. The BSP's initialize_sdcard() would try to
-// acquire that channel again and fail, so mount the card here as externally powered.
-bool OmniChairSystem::init_sdcard() {
-  espp::SdCard::SdmmcConfig sdmmc;
-  sdmmc.slot = SDMMC_HOST_SLOT_0;
-  sdmmc.bus_width = 4;
-  sdmmc.clk = GPIO_NUM_43; // pins as in esp32-p4-eth.hpp
-  sdmmc.cmd = GPIO_NUM_44;
-  sdmmc.d0 = GPIO_NUM_39;
-  sdmmc.d1 = GPIO_NUM_40;
-  sdmmc.d2 = GPIO_NUM_41;
-  sdmmc.d3 = GPIO_NUM_42;
-  sdmmc.frequency_khz = SDMMC_FREQ_HIGHSPEED;
-  sdmmc.ldo_channel = -1; // powered by init_io_power()
-
-  sdcard_ = std::make_unique<espp::SdCard>(
-      espp::SdCard::Config{.interface = sdmmc, .mount_point = "/sdcard"});
-  std::error_code ec;
-  if (!sdcard_->initialize(ec)) {
-    logger_.warn("SD card not mounted: {}", ec.message());
-    sdcard_.reset();
+// One-way UART to the ESP32-S3, which serves the data over Wi-Fi. Only TX is wired.
+bool OmniChairSystem::init_telemetry() {
+  uart_config_t uart_config = {};
+  uart_config.baud_rate = kTelemetryBaud;
+  uart_config.data_bits = UART_DATA_8_BITS;
+  uart_config.parity = UART_PARITY_DISABLE;
+  uart_config.stop_bits = UART_STOP_BITS_1;
+  uart_config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+  uart_config.source_clk = UART_SCLK_DEFAULT;
+  // A TX buffer makes uart_write_bytes() a copy, so the control loop never waits on the wire
+  esp_err_t err = uart_driver_install(kTelemetryPort, 256, 2048, 0, nullptr, 0);
+  if (err == ESP_OK)
+    err = uart_param_config(kTelemetryPort, &uart_config);
+  if (err == ESP_OK)
+    err = uart_set_pin(kTelemetryPort, kTelemetryTxPin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE,
+                       UART_PIN_NO_CHANGE);
+  if (err != ESP_OK) {
+    logger_.warn("Telemetry UART not started: {}", esp_err_to_name(err));
     return false;
   }
-  logger_.info("SD card mounted");
+  telemetry_ok_ = true;
+  logger_.info("Telemetry on UART{} TX GPIO {} at {} baud", static_cast<int>(kTelemetryPort),
+               kTelemetryTxPin, kTelemetryBaud);
   return true;
 }
 
-bool OmniChairSystem::start_log_session() {
-  if (!sdcard_ || !sdcard_->is_mounted())
-    return false;
-  mkdir("/sdcard/logs", 0775); // fine if it already exists
-
-  log_start_ = std::chrono::steady_clock::now();
-
-  char path[48];
-  for (int i = 0; i < 10000; ++i) {
-    snprintf(path, sizeof(path), "/sdcard/logs/LOG%04d.CSV", i);
-    struct stat st;
-    if (stat(path, &st) != 0)
-      break; // this name isn't taken yet, so use it
-  }
-  log_file_ = fopen(path, "w");
-  if (!log_file_)
-    return false;
-  fprintf(log_file_, "t_ms,joy_x,joy_y,joy_twist\n"); // header row
-  return true;
-}
-
-void OmniChairSystem::log_row(long long t_ms, float x, float y, float z) {
-  if (!log_file_)
+// One line per tick: t_ms,joy_x,joy_y,joy_z,yaw_deg,vx_cmd,vy_cmd
+// yaw_deg is empty when this tick's IMU read failed. vx_cmd / vy_cmd are the commanded
+// strafe / forward velocities as a share of full motor power; the S3 page integrates them
+// with the yaw into the trajectory.
+void OmniChairSystem::send_telemetry(std::chrono::steady_clock::time_point now,
+                                     const rammp::XYTwist &stick) {
+  if (!telemetry_ok_)
     return;
-  fprintf(log_file_, "%lld,%.3f,%.3f,%.3f\n", t_ms, x, y, z);
-}
-
-void OmniChairSystem::stop_log_session() {
-  if (log_file_) {
-    fclose(log_file_);
-    log_file_ = nullptr;
-  }
+  const long long t_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+  char yaw[16] = "";
+  if (yaw_ok_)
+    snprintf(yaw, sizeof(yaw), "%.2f", yaw_);
+  const double duty = max_duty();
+  char line[128];
+  const int n = snprintf(line, sizeof(line), "%lld,%.3f,%.3f,%.3f,%s,%.4f,%.4f\n", t_ms, stick.x,
+                         stick.y, stick.twist, yaw, vxfilter * duty, vyfilter * duty);
+  if (n > 0 && n < static_cast<int>(sizeof(line)))
+    uart_write_bytes(kTelemetryPort, line, n);
 }
 
 bool OmniChairSystem::init_ethernet() {
@@ -499,22 +484,7 @@ bool OmniChairSystem::control_loop(std::mutex &m, std::condition_variable &cv) {
       logger_.warn("Failed to publish MibStatus");
   }
 
-  // in control_loop(), after state_ is final for this tick
-  static State last_log_state = State::IDLE;
-  const State s = state_;
-  if (s != last_log_state) {
-    if (s == State::ENABLED) {
-      if (!start_log_session()) // IDLE -> ENABLED: new CSV
-        logger_.warn("Data logging not started (no SD card?)");
-    } else {
-      stop_log_session(); // ENABLED -> IDLE: close it (DISABLE or joystick timeout)
-    }
-    last_log_state = s;
-  }
-  const long long t_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(now - log_start_).count();
-
-  log_row(t_ms, stick.x, stick.y, stick.twist); // no-op when no file is open
+  send_telemetry(now, stick);
 
   std::unique_lock<std::mutex> lock(m);
   cv.wait_for(lock, 20ms);

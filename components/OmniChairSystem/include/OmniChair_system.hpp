@@ -8,7 +8,6 @@
 #include <memory>
 #include <mutex>
 #include <numbers>
-#include <sys/stat.h>
 
 #include "IMU.hpp"
 #include "base_component.hpp"
@@ -20,7 +19,6 @@
 #include "messages.hpp"
 #include "rtps_participant.hpp"
 #include "rtps_pubsub.hpp"
-#include "sdcard.hpp"
 #include "task.hpp"
 
 class OmniChairSystem : public espp::BaseComponent {
@@ -54,14 +52,14 @@ private:
   float limitAcceleration(float previous, float target, float accelLimit, float decelLimit);
   float applyDeadband(float w, float minDuty);
 
-  // data logging functions
-  bool init_sdcard();
-  bool start_log_session();
-  void log_row(long long t_ms, float x, float y, float z);
-  void stop_log_session();
-  FILE *log_file_ = nullptr; // open CSV for the current session, nullptr when not logging
-  std::chrono::steady_clock::time_point log_start_{}; // when the current session began
-  std::unique_ptr<espp::SdCard> sdcard_;              // nullptr if no card mounted
+  // telemetry: one CSV line per control tick over UART to the ESP32-S3 Wi-Fi logger
+  // (s3_logger/), which shows it live in a browser and records the debug sessions
+  bool init_telemetry();
+  void send_telemetry(std::chrono::steady_clock::time_point now, const rammp::XYTwist &stick);
+  static constexpr uart_port_t kTelemetryPort = UART_NUM_4;
+  static constexpr int kTelemetryTxPin = 19;    // -> S3 RX (GPIO 18), plus a shared GND
+  static constexpr int kTelemetryBaud = 115200; // must match kUartBaud in s3_logger.ino
+  bool telemetry_ok_{false};
 
   // RoboClaw wiring (S1 = controller RX <- our TX, S2 = controller TX -> our RX)
   static constexpr int kUartBaud = 115200;
