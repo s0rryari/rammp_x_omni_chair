@@ -14,6 +14,7 @@ ESP-IDF components.
     - [Environment](#environment)
     - [Build and Flash](#build-and-flash)
   - [Output](#output)
+  - [Data logger](#data-logger)
   - [Contributing](#contributing)
     - [Code style](#code-style)
 
@@ -77,6 +78,19 @@ See the Getting Started Guide for full steps to configure and use ESP-IDF to bui
 Example screenshot of the console output from this app:
 
 ![CleanShot 2023-07-12 at 14 01 21](https://github.com/esp-cpp/template/assets/213467/7f8abeae-121b-4679-86d8-7214a76f1b75)
+
+## Data logger
+
+Each control tick, the P4 reads the RoboClaw encoders and wheel speeds and
+sends one CSV line of telemetry on UART4 TX (GPIO 19, the CS pin of the MIB's
+Enc6 port) at 230400 baud. An ESP32-S3 running the sketch in
+[`s3_logger/`](./s3_logger) relays it over its own Wi-Fi network
+(`OmniChair-Log`) to a live web page at `http://192.168.5.1`, which also records
+debugging sessions as CSV files.
+
+The logger is optional: the chair drives without the S3 connected. Wiring,
+setup, the web page, the CSV format and the calculations are all in
+[`s3_logger/README.md`](./s3_logger/README.md).
 
 ## Contributing
 
