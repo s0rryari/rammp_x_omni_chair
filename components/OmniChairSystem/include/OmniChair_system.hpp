@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <numbers>
@@ -43,6 +44,29 @@ private:
   void stop_motors();
   void config_gpio(gpio_num_t gpio_num);
   bool init_io_power();
+  void read_encoders();
+  void read_speeds();
+
+  // wheel constants for speed calculations
+  static constexpr float kCountsPerWheelRev = 142700.0f; // measured; refine with a 10-turn average
+  static constexpr float kWheelDiameterM = 0.254f;       // 10 in
+  static constexpr float kMetresPerCount =
+      std::numbers::pi_v<float> * kWheelDiameterM / kCountsPerWheelRev;
+
+  // encs and speeds
+  int32_t enc1_{0};   // front wheel
+  int32_t enc2_{0};   // left rear wheel
+  int32_t enc3_{0};   // right rear wheel
+  int32_t speed1_{0}; // front wheel
+  int32_t speed2_{0}; // left rear wheel
+  int32_t speed3_{0}; // right rear wheel
+  float speed_{0.0};  // overall speed
+
+  // measured chair velocity from the wheel speeds (forward kinematics), same axes as the
+  // commanded vx / vy / omega in apply_stick(); control task only
+  float vx_meas_{0.0f};    // strafe, m/s
+  float vy_meas_{0.0f};    // forward, m/s
+  float omega_meas_{0.0f}; // turn rate, rad/s
 
   // filtering functions
   float filter(float rawValue, float w, float prevValue);
@@ -50,6 +74,16 @@ private:
   float chooseComp(float pos, float neg, float value);
   float limitAcceleration(float previous, float target, float accelLimit, float decelLimit);
   float applyDeadband(float w, float minDuty);
+
+  // telemetry: one CSV line per control tick over UART to the ESP32-S3 Wi-Fi logger
+  // (s3_logger/), which shows it live in a browser and records the debug sessions
+  bool init_telemetry();
+  void send_telemetry(std::chrono::steady_clock::time_point now, const rammp::XYTwist &stick);
+  static constexpr uart_port_t kTelemetryPort = UART_NUM_4;
+  static constexpr int kTelemetryTxPin = 19;    // -> S3 RX (GPIO 18), plus a shared GND
+  static constexpr int kTelemetryBaud = 230400; // must match kUartBaud in s3_logger.ino
+  bool telemetry_ok_{false};
+
   // RoboClaw wiring (S1 = controller RX <- our TX, S2 = controller TX -> our RX)
   static constexpr int kUartBaud = 115200;
   static constexpr uart_port_t kMcp1Port = UART_NUM_1;
