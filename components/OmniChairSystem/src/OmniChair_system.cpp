@@ -247,9 +247,6 @@ void OmniChairSystem::read_speeds() {
   omega_meas_ = -(w_front + w_rl + w_rr) / (3.0f * R);
 
   speed_ = std::sqrt(vx_meas_ * vx_meas_ + vy_meas_ * vy_meas_);
-
-  logger_.info_rate_limited("Overall: {:.3f} m/s, Front: {}, Right: {}, Left: {}", speed_, speed1_,
-                            speed3_, speed2_);
 }
 
 float OmniChairSystem::filter(float rawValue, float w, float prevValue) {
