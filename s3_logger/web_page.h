@@ -14,7 +14,7 @@ static const char kWebPage[] = R"rawpage(<!doctype html>
   --page: #f9f9f7; --surface-1: #fcfcfb; --border: rgba(11,11,11,0.10);
   --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #898781;
   --grid: #e1e0d9; --axis: #c3c2b7;
-  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a;
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100;
   --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
   --button: #2a78d6; --button-text: #ffffff;
 }
@@ -24,7 +24,7 @@ static const char kWebPage[] = R"rawpage(<!doctype html>
     --page: #0d0d0d; --surface-1: #1a1a19; --border: rgba(255,255,255,0.10);
     --text-primary: #ffffff; --text-secondary: #c3c2b7; --text-muted: #898781;
     --grid: #2c2c2a; --axis: #383835;
-    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500;
     --button: #3987e5;
   }
 }
@@ -76,6 +76,11 @@ canvas { display: block; width: 100%; }
 .grid-even { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 900px) { .grid-even { grid-template-columns: minmax(0, 1fr); } }
 .scroll-x { overflow-x: auto; }
+.yaw-hero { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+#compass { width: 140px; height: 140px; flex: none; }
+.hero-label { color: var(--text-secondary); font-size: 13px; }
+.hero { font-size: 48px; font-weight: 600; line-height: 1.1; }
+.yaw-stats { width: auto; min-width: 300px; margin-left: auto; }
 select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--axis);
   background: var(--surface-1); color: var(--text-primary); }
 </style>
@@ -99,6 +104,23 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid 
     <div class="note">The session is recorded in this page only: keep the tab open until it
       downloads. Rows sent while the Wi-Fi is down are lost.</div>
     <div id="linkNote" class="note"></div>
+  </section>
+
+  <section class="card">
+    <div class="yaw-hero">
+      <canvas id="compass" aria-label="Compass showing the IMU yaw"></canvas>
+      <div>
+        <div class="hero-label">IMU yaw (heading, clockwise +)</div>
+        <div id="yawBig" class="hero">&ndash;</div>
+        <div id="yawState" class="small"></div>
+      </div>
+      <table class="stats yaw-stats">
+        <tr><td>Change since reset (right +)</td><td id="yawDelta">&ndash;</td></tr>
+        <tr><td>Turn rate (IMU)</td><td id="yawRate">&ndash;</td></tr>
+        <tr><td>Turn rate (encoders)</td><td id="yawEnc">&ndash;</td></tr>
+      </table>
+    </div>
+    <div class="note">Needle: current yaw. Dashed line: the heading at the last trajectory reset.</div>
   </section>
 
   <div class="grid2">
@@ -186,8 +208,17 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid 
   </div>
 
   <section class="card">
-    <h2>Joystick</h2>
+    <h2>IMU yaw vs joystick</h2>
+    <div class="note" style="margin: 0 0 8px">Both panels share the time axis: hover either one to read
+      all four values. Shown whether or not heading hold is active.</div>
     <div class="legend">
+      <span><span class="sw" style="background: var(--series-4)"></span>IMU yaw<b id="lYaw">&ndash;</b></span>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="yaw" class="series-chart"></canvas>
+      <div id="yawTip" class="tooltip"></div>
+    </div>
+    <div class="legend" style="margin-top: 12px">
       <span><span class="sw" style="background: var(--series-1)"></span>x (right +)<b id="lX">&ndash;</b></span>
       <span><span class="sw" style="background: var(--series-2)"></span>y (forward +)<b id="lY">&ndash;</b></span>
       <span><span class="sw" style="background: var(--series-3)"></span>z (twist)<b id="lZ">&ndash;</b></span>
@@ -307,7 +338,7 @@ function handleRow(line) {
     mvx: +f[13], mvy: +f[14], mw: +f[15], sp: +f[16] };
   if (trajRows.length < MAX_TRAJ_ROWS) trajRows.push(r);
   stepPose(pose, r);
-  samples.push({ t: r.t, jx: r.jx, jy: r.jy, jz: r.jz, h: pose.h, sp: r.sp, fwd: r.mvy, right: right(r) });
+  samples.push({ t: r.t, jx: r.jx, jy: r.jy, jz: r.jz, yaw: r.yaw, h: pose.h, sp: r.sp, fwd: r.mvy, right: right(r) });
   while (samples.length && (samples[0].t < r.t - WINDOW_MS - 2000 || samples[0].t > r.t)) samples.shift();
   recent.push(r);
   if (recent.length > 12) recent.shift();
@@ -418,6 +449,20 @@ function updateText() {
   $('vY').textContent = latest.jy.toFixed(3); $('lY').textContent = latest.jy.toFixed(2);
   $('vZ').textContent = latest.jz.toFixed(3); $('lZ').textContent = latest.jz.toFixed(2);
   $('vYaw').textContent = Number.isNaN(latest.yaw) ? 'no reading' : latest.yaw.toFixed(1) + '°';
+  const y = latest.yaw;
+  $('yawBig').textContent = Number.isNaN(y) ? '\u2013' : y.toFixed(1) + '\u00b0';
+  $('lYaw').textContent = Number.isNaN(y) ? '\u2013' : y.toFixed(1) + '\u00b0';
+  $('yawState').innerHTML = Number.isNaN(y)
+    ? '<span class="icon" style="color: var(--warning)">&#9650;</span> No IMU reading this tick' : '';
+  $('yawDelta').textContent = (pose.h >= 0 ? '+' : '') + pose.h.toFixed(1) + '\u00b0';
+  let old = null; // the last reading at least 0.5 s back, for the turn rate
+  for (let i = samples.length - 1; i >= 0; i--) {
+    const q = samples[i];
+    if (latest.t - q.t >= 500 && !Number.isNaN(q.yaw)) { old = q; break; }
+  }
+  const rate = old && !Number.isNaN(y) ? wrap180(y - old.yaw) / ((latest.t - old.t) / 1000) : NaN;
+  $('yawRate').textContent = Number.isFinite(rate) ? rate.toFixed(1) + '\u00b0/s' : '\u2013';
+  $('yawEnc').textContent = (latest.mw * 180 / Math.PI).toFixed(1) + '\u00b0/s';
   $('vCmd').textContent = (latest.vx * 100).toFixed(0) + '% / ' + (latest.vy * 100).toFixed(0) + '%';
   const rt = right(latest), f3 = (v) => v.toFixed(3);
   $('mSpeed').textContent = f3(latest.sp) + ' m/s';
@@ -443,7 +488,7 @@ function colors() {
   const cs = getComputedStyle(document.body);
   const v = (n) => cs.getPropertyValue(n).trim();
   return { surface: v('--surface-1'), text: v('--text-secondary'), muted: v('--text-muted'), grid: v('--grid'),
-    axis: v('--axis'), s1: v('--series-1'), s2: v('--series-2'), s3: v('--series-3') };
+    axis: v('--axis'), s1: v('--series-1'), s2: v('--series-2'), s3: v('--series-3'), s4: v('--series-4') };
 }
 function setup(c) {
   const dpr = window.devicePixelRatio || 1;
@@ -527,7 +572,34 @@ function drawTrajectory(C) {
   }
 }
 
-function drawSeries(id, series, yMin, yMax, ticks, fmt, C) {
+function drawCompass(C) {
+  const c = $('compass');
+  const { ctx, w, h } = setup(c);
+  const cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2 - 16;
+  const at = (deg, rad) => [cx + rad * Math.sin(deg * Math.PI / 180), cy - rad * Math.cos(deg * Math.PI / 180)];
+  ctx.strokeStyle = C.axis; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 2 * Math.PI); ctx.stroke();
+  for (let d = 0; d < 360; d += 30) { // ticks, longer every 90 deg
+    const [x1, y1] = at(d, d % 90 === 0 ? r - 9 : r - 5), [x2, y2] = at(d, r);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  ctx.fillStyle = C.muted; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const d of [0, 90, 180, 270]) { const [x, y] = at(d, r + 10); ctx.fillText(String(d), x, y); }
+  if (pose.yaw0 !== null) { // heading at the last reset
+    const [x, y] = at(pose.yaw0, r - 2);
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = C.muted; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (latest && !Number.isNaN(latest.yaw)) {
+    const [x, y] = at(latest.yaw, r - 12);
+    ctx.strokeStyle = C.s4; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+  }
+  dot(ctx, cx, cy, latest && !Number.isNaN(latest.yaw) ? C.s4 : C.axis, C.surface);
+}
+
+// extra(p): more tooltip lines (another panel's values at the same time)
+function drawSeries(id, series, yMin, yMax, ticks, fmt, C, extra) {
   const c = $(id), tip = $(id + 'Tip');
   const { ctx, w, h } = setup(c);
   const pad = { l: 44, r: 10, t: 8, b: 20 };
@@ -545,7 +617,12 @@ function drawSeries(id, series, yMin, yMax, ticks, fmt, C) {
   for (const s of series) {
     ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
     let first = true;
-    for (const p of samples) { if (p.t < t0) continue; const x = X(p.t), y = Y(s.get(p)); if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y); }
+    for (const p of samples) {
+      if (p.t < t0) continue;
+      const v = s.get(p);
+      if (!Number.isFinite(v)) { first = true; continue; } // no reading: leave a gap
+      if (first) { ctx.moveTo(X(p.t), Y(v)); first = false; } else ctx.lineTo(X(p.t), Y(v));
+    }
     ctx.stroke();
   }
 
@@ -556,20 +633,46 @@ function drawSeries(id, series, yMin, yMax, ticks, fmt, C) {
     let p = samples[0];
     for (const q of samples) if (Math.abs(q.t - tH) < Math.abs(p.t - tH)) p = q;
     ctx.strokeStyle = C.axis; ctx.lineWidth = 1; vline(ctx, X(p.t), pad.t, h - pad.b);
-    for (const s of series) dot(ctx, X(p.t), Y(s.get(p)), s.color, C.surface);
-    showTip(tip, c, X(p.t), hv.y, ((p.t - tNow) / 1000).toFixed(2) + ' s<br>' +
-      series.map((s) => sw(s.color) + s.name + ' <b>' + fmt(s.get(p), true) + '</b>').join('<br>'));
+    for (const s of series) if (Number.isFinite(s.get(p))) dot(ctx, X(p.t), Y(s.get(p)), s.color, C.surface);
+    if (!hv.src || hv.src === id) // linked panels: the tooltip only in the one under the mouse
+      showTip(tip, c, X(p.t), hv.y, ((p.t - tNow) / 1000).toFixed(2) + ' s<br>' +
+        series.map((s) => sw(s.color) + s.name + ' <b>' +
+          (Number.isFinite(s.get(p)) ? fmt(s.get(p), true) : 'no reading') + '</b>').join('<br>') +
+        (extra ? '<br>' + extra(p) : ''));
   }
 }
 
 function drawAll() {
   const C = colors();
   drawTrajectory(C);
+  drawCompass(C);
+
+  // IMU yaw, unwrapped so passing 359 -> 0 stays one continuous line; labels read 0-360
+  let prevRaw = null, prevU = 0, ymin = Infinity, ymax = -Infinity;
+  const tw = samples.length ? samples[samples.length - 1].t - WINDOW_MS : 0;
+  for (const p of samples) {
+    if (Number.isNaN(p.yaw)) { p.yu = NaN; continue; }
+    prevU = prevRaw === null ? p.yaw : prevU + wrap180(p.yaw - prevRaw);
+    prevRaw = p.yaw; p.yu = prevU;
+    if (p.t >= tw) { ymin = Math.min(ymin, prevU); ymax = Math.max(ymax, prevU); }
+  }
+  if (!Number.isFinite(ymin)) { ymin = 0; ymax = 360; }
+  const ymid = (ymin + ymax) / 2, yspan = Math.max(ymax - ymin, 4) * 1.3; // at least a 4 deg window
+  const ystep = niceStep(yspan / 4);
+  const ylo = Math.floor((ymid - yspan / 2) / ystep) * ystep, yhi = Math.ceil((ymid + yspan / 2) / ystep) * ystep;
+  const yticks = [];
+  for (let v = ylo; v <= yhi + 1e-9; v += ystep) yticks.push(+v.toFixed(6));
+  const deg360 = (v) => ((v % 360) + 360) % 360;
+  const joyLines = (p) => sw(C.s1) + 'x <b>' + p.jx.toFixed(2) + '</b><br>' + sw(C.s2) + 'y <b>' +
+    p.jy.toFixed(2) + '</b><br>' + sw(C.s3) + 'z <b>' + p.jz.toFixed(2) + '</b>';
+  const yawLine = (p) => sw(C.s4) + 'yaw <b>' + (Number.isNaN(p.yaw) ? 'no reading' : p.yaw.toFixed(1) + '\u00b0') + '</b>';
+  drawSeries('yaw', [{ name: 'yaw', color: C.s4, get: (p) => p.yu }], ylo, yhi, yticks,
+    (v, exact) => (exact ? deg360(v).toFixed(1) : String(+deg360(v).toFixed(2))) + '\u00b0', C, joyLines);
   drawSeries('joy', [
     { name: 'x', color: C.s1, get: (p) => p.jx },
     { name: 'y', color: C.s2, get: (p) => p.jy },
     { name: 'z', color: C.s3, get: (p) => p.jz },
-  ], -1, 1, [-1, -0.5, 0, 0.5, 1], (v, exact) => (exact ? v.toFixed(2) : String(v)), C);
+  ], -1, 1, [-1, -0.5, 0, 0.5, 1], (v, exact) => (exact ? v.toFixed(2) : String(v)), C, yawLine);
 
   let mv = 0.5; // m/s, grows with the data
   for (const p of samples) mv = Math.max(mv, Math.abs(p.sp) * 1.2, Math.abs(p.fwd) * 1.2, Math.abs(p.right) * 1.2);
@@ -589,10 +692,15 @@ function drawAll() {
     (v, exact) => (exact ? v.toFixed(1) : String(v)) + '°', C);
 }
 
-for (const id of ['traj', 'joy', 'vel', 'head']) {
+for (const id of ['traj', 'yaw', 'joy', 'vel', 'head']) {
   const c = $(id);
-  c.addEventListener('mousemove', (e) => { const r = c.getBoundingClientRect(); hover[id] = { x: e.clientX - r.left, y: e.clientY - r.top }; dirty = true; });
-  c.addEventListener('mouseleave', () => { hover[id] = null; dirty = true; });
+  const linked = id === 'yaw' || id === 'joy' ? ['yaw', 'joy'] : [id]; // same width, same time axis
+  c.addEventListener('mousemove', (e) => {
+    const r = c.getBoundingClientRect();
+    for (const k of linked) hover[k] = { x: e.clientX - r.left, y: e.clientY - r.top, src: id };
+    dirty = true;
+  });
+  c.addEventListener('mouseleave', () => { for (const k of linked) hover[k] = null; dirty = true; });
 }
 window.addEventListener('resize', () => (dirty = true));
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => (dirty = true));
