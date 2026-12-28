@@ -107,10 +107,11 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid 
   </section>
 
   <section class="card">
+    <h2>IMU yaw</h2>
     <div class="yaw-hero">
       <canvas id="compass" aria-label="Compass showing the IMU yaw"></canvas>
       <div>
-        <div class="hero-label">IMU yaw (heading, clockwise +)</div>
+        <div class="hero-label">Current heading (clockwise +)</div>
         <div id="yawBig" class="hero">&ndash;</div>
         <div id="yawState" class="small"></div>
       </div>
@@ -134,19 +135,20 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid 
         <canvas id="traj"></canvas>
         <div id="trajTip" class="tooltip"></div>
       </div>
-      <div id="trajNote" class="note"></div>
     </section>
 
     <div>
       <section class="card">
         <h2>Veer</h2>
         <table class="stats">
-          <tr><td>Forward</td><td id="sFwd">&ndash;</td></tr>
-          <tr><td>Right</td><td id="sRight">&ndash;</td></tr>
-          <tr><td>Heading change</td><td id="sHead">&ndash;</td></tr>
+          <tr><td>Heading change since reset</td><td id="sHead">&ndash;</td></tr>
           <tr><td>Distance travelled</td><td id="sDist">&ndash;</td></tr>
-          <tr><td>Veer</td><td id="sVeer">&ndash;</td></tr>
+          <tr><td>Veer, pure forward/back</td><td id="sVeerFb">&ndash;</td></tr>
+          <tr><td>Veer, pure strafe</td><td id="sVeerSt">&ndash;</td></tr>
         </table>
+        <div class="note">Veer = how much the heading turned during the latest pure forward/back
+          or pure strafe movement (only that joystick axis pushed, no turn). It updates live
+          while the movement lasts (marked &ldquo;now&rdquo;), then holds until the next one.</div>
         <div class="row" style="margin-top: 10px">
           <button id="reset">Reset trajectory</button>
           <span class="muted small">Also resets when debugging is enabled.</span>
@@ -160,12 +162,21 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid 
             <option value="enc">Wheel encoders (measured)</option>
             <option value="cmd">Commanded speed (estimate)</option>
           </select></div>
+        <div id="sourceNote" class="note" style="margin-top: 4px"></div>
         <div class="row" style="margin-top: 6px"><label for="speed">Speed at 100% motor power</label>
-          <input id="speed" type="number" step="0.1" min="0.1"> <span class="muted">m/s, commanded path only</span></div>
+          <input id="speed" type="number" step="0.1" min="0.1"> <span class="muted">m/s</span></div>
+        <div class="note" style="margin-top: 4px">Only used when Path from is &ldquo;Commanded speed&rdquo;.
+          The commands are a share of full motor power (e.g. 45%), not a speed, so they're
+          multiplied by this number to draw the path in metres. Enter how fast the chair goes, in
+          m/s, at 100% power: drive straight and divide the measured Forward (vy) by the commanded
+          forward, e.g. 0.50 m/s &divide; 0.45 &asymp; 1.11. It doesn't affect the encoder path, the
+          CSV or the chair.</div>
         <div class="row" style="margin-top: 6px"><label><input id="flipStrafe" type="checkbox"> Flip strafe direction</label></div>
         <div class="row"><label><input id="flipYaw" type="checkbox"> Flip turn direction (IMU mounted reversed)</label></div>
-        <div class="note">Check the flips by strafing right and turning right: both should draw to
-          the right. Changing a setting redraws the path since the last reset.</div>
+        <div class="note">Either way, the path is that velocity integrated along the IMU heading;
+          up on the map is the heading at the last reset. Check the flips by strafing right and
+          turning right: both should draw to the right. Changing a setting redraws the path since
+          the last reset.</div>
       </section>
 
       <section class="card">
@@ -178,6 +189,9 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid 
           <tr><td>IMU yaw</td><td id="vYaw">&ndash;</td></tr>
           <tr><td>Commanded strafe / forward</td><td id="vCmd">&ndash;</td></tr>
         </table>
+        <div class="note">Commanded strafe / forward are the CSV columns vx_cmd / vy_cmd, shown as
+          % of full motor power: what the P4 tells the chair to do (joystick after deadband,
+          smoothing and drive profile), not measured motion.</div>
       </section>
     </div>
   </div>
@@ -229,18 +243,29 @@ select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid 
     </div>
   </section>
 
-  <section class="card">
-    <h2>Measured velocity (m/s)</h2>
-    <div class="legend">
-      <span><span class="sw" style="background: var(--series-1)"></span>Overall speed<b id="lS">&ndash;</b></span>
-      <span><span class="sw" style="background: var(--series-2)"></span>Forward<b id="lF">&ndash;</b></span>
-      <span><span class="sw" style="background: var(--series-3)"></span>Strafe (right +)<b id="lR">&ndash;</b></span>
-    </div>
-    <div class="chart-wrap">
-      <canvas id="vel" class="series-chart"></canvas>
-      <div id="velTip" class="tooltip"></div>
-    </div>
-  </section>
+  <div class="grid-even">
+    <section class="card">
+      <h2>Measured velocity (m/s)</h2>
+      <div class="legend">
+        <span><span class="sw" style="background: var(--series-2)"></span>Forward<b id="lF">&ndash;</b></span>
+        <span><span class="sw" style="background: var(--series-3)"></span>Strafe (right +)<b id="lR">&ndash;</b></span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="vel" class="series-chart"></canvas>
+        <div id="velTip" class="tooltip"></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Overall speed (m/s)</h2>
+      <div class="legend">
+        <span><span class="sw" style="background: var(--series-1)"></span>Overall speed<b id="lS">&ndash;</b></span>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="spd" class="series-chart"></canvas>
+        <div id="spdTip" class="tooltip"></div>
+      </div>
+    </section>
+  </div>
 
   <section class="card">
     <h2>Heading change since reset (&deg;, right +)</h2>
@@ -279,17 +304,24 @@ function saveSettings() {
   settings.flipStrafe = $('flipStrafe').checked;
   settings.flipYaw = $('flipYaw').checked;
   localStorage.setItem('omnichair-settings', JSON.stringify(settings));
-  trajNote();
+  sourceNote();
   rebuildTrajectory();
   updateText();
 }
-function trajNote() {
-  $('trajNote').textContent = settings.source === 'enc'
-    ? 'Measured wheel velocity integrated along the IMU heading. Up = the heading at reset.'
-    : 'Estimated by integrating the commanded speed along the IMU heading: shows veer from the ' +
-      'chair rotating, not wheel slip. Up = the heading at reset.';
+function sourceNote() {
+  // explains the selected "Path from" choice, under the drop-down
+  $('sourceNote').textContent = settings.source === 'enc'
+    ? 'Wheel encoders: what the chair actually did, worked out from the three wheel speeds ' +
+      '(vx_meas, vy_meas). Wheel slip and a weak or lagging wheel show up in the path.'
+    : 'Commanded speed: what the P4’s controller asked the motors to do, i.e. the strafe and ' +
+      'forward command after the joystick deadband, filters, acceleration limits and drive profile ' +
+      '(vx_cmd, vy_cmd, the same values as “Commanded strafe / forward” under Live values). ' +
+      'They are a share of full motor power, so they are multiplied by the speed below to get m/s. ' +
+      'The path shows where the chair would have gone if every wheel did exactly as told: wheel ' +
+      'slip or a weak wheel don’t appear, only heading changes from the IMU do. Compare it ' +
+      'with the encoder path to see how far the real motion differs from the command.';
 }
-trajNote();
+sourceNote();
 ['source', 'speed', 'flipStrafe', 'flipYaw'].forEach((id) => $(id).addEventListener('change', saveSettings));
 
 // ---------- data ----------
@@ -328,7 +360,37 @@ function stepPose(p, r) {
   p.lastT = r.t;
 }
 function rebuildTrajectory() { pose = newPose(); for (const r of trajRows) stepPose(pose, r); dirty = true; }
-function resetTrajectory() { trajRows = []; rebuildTrajectory(); }
+function resetTrajectory() { trajRows = []; veer = newVeer(); rebuildTrajectory(); updateText(); }
+
+// ---------- veer: heading change during pure forward/back and pure strafe ----------
+// "Pure" mirrors the P4's heading-hold test (pure_y / pure_x in apply_stick()), using the
+// logged joystick with the same deadbands as kStick*Deadband in OmniChair_system.hpp.
+const DB_X = 0.20, DB_Y = 0.20, DB_Z = 0.40;
+let veer = newVeer();
+function newVeer() { return { cur: null, fb: null, st: null }; } // current, latest fwd/back, latest strafe
+function motionType(r) {
+  const x = Math.abs(r.jx) >= DB_X, y = Math.abs(r.jy) >= DB_Y, z = Math.abs(r.jz) >= DB_Z;
+  if (y && !x && !z) return 'fb';
+  // Strafe is joy z in wheelchair mode and joy x in omni mode; the other one turns. Exactly
+  // one of them, plus a strafe command (a pure turn has none), means a pure strafe.
+  if (!y && x !== z && r.vx !== 0) return 'st';
+  return null;
+}
+function stepVeer(r) {
+  const type = motionType(r), c = veer.cur;
+  // the movement ended, or rows were lost / the P4 restarted: close it
+  if (c && (type !== c.type || r.t < c.lastT || r.t - c.lastT > 250)) veer.cur = null;
+  if (!type) return;
+  if (!veer.cur) {
+    if (Number.isNaN(r.yaw)) return; // start on a good heading
+    veer.cur = { type, yaw0: r.yaw, yawLast: r.yaw, lastT: r.t, dist: 0 };
+    veer[type] = veer.cur;
+  }
+  const s = veer.cur;
+  s.dist += Math.abs(r.sp) * (r.t - s.lastT) / 1000;
+  s.lastT = r.t;
+  if (!Number.isNaN(r.yaw)) s.yawLast = r.yaw;
+}
 
 function handleRow(line) {
   const f = line.split(',');
@@ -338,6 +400,7 @@ function handleRow(line) {
     mvx: +f[13], mvy: +f[14], mw: +f[15], sp: +f[16] };
   if (trajRows.length < MAX_TRAJ_ROWS) trajRows.push(r);
   stepPose(pose, r);
+  stepVeer(r);
   samples.push({ t: r.t, jx: r.jx, jy: r.jy, jz: r.jz, yaw: r.yaw, h: pose.h, sp: r.sp, fwd: r.mvy, right: right(r) });
   while (samples.length && (samples[0].t < r.t - WINDOW_MS - 2000 || samples[0].t > r.t)) samples.shift();
   recent.push(r);
@@ -425,24 +488,19 @@ $('reset').onclick = resetTrajectory;
 
 // ---------- text readouts ----------
 const f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : '–');
-function veerText(p) {
-  if (p.dist < 0.05) return '–';
-  const fwd = p.y, right = p.x;
-  if (Math.abs(fwd) >= Math.abs(right)) { // forward / back run: sideways offset is the veer
-    const ang = Math.abs(Math.atan2(right, Math.abs(fwd)) * 180 / Math.PI);
-    return f2(Math.abs(right)) + ' m ' + (right >= 0 ? 'right' : 'left') + ' over ' + f2(Math.abs(fwd)) + ' m (' + ang.toFixed(1) + '°)';
-  }
-  // strafe run: forward / back offset is the veer
-  const ang = Math.abs(Math.atan2(fwd, Math.abs(right)) * 180 / Math.PI);
-  return f2(Math.abs(fwd)) + ' m ' + (fwd >= 0 ? 'forward' : 'back') + ' over ' + f2(Math.abs(right)) + ' m (' + ang.toFixed(1) + '°)';
+// e.g. "2.3° right over 3.40 m (now)": heading change during one pure movement
+function veerText(s) {
+  if (!s) return '–';
+  const off = wrap180(s.yawLast - s.yaw0) * (settings.flipYaw ? -1 : 1);
+  return Math.abs(off).toFixed(1) + '° ' + (Math.abs(off) < 0.05 ? '' : off > 0 ? 'right ' : 'left ') +
+    'over ' + f2(s.dist) + ' m' + (s === veer.cur ? ' (now)' : '');
 }
 const right = (r) => r.mvx * (settings.flipStrafe ? -1 : 1); // measured strafe, right +
 function updateText() {
-  $('sFwd').textContent = f2(pose.y) + ' m';
-  $('sRight').textContent = f2(pose.x) + ' m';
   $('sHead').textContent = pose.h.toFixed(1) + '°';
   $('sDist').textContent = f2(pose.dist) + ' m';
-  $('sVeer').textContent = veerText(pose);
+  $('sVeerFb').textContent = veerText(veer.fb);
+  $('sVeerSt').textContent = veerText(veer.st);
   if (!latest) return;
   $('vT').textContent = latest.t;
   $('vX').textContent = latest.jx.toFixed(3); $('lX').textContent = latest.jx.toFixed(2);
@@ -674,15 +732,26 @@ function drawAll() {
     { name: 'z', color: C.s3, get: (p) => p.jz },
   ], -1, 1, [-1, -0.5, 0, 0.5, 1], (v, exact) => (exact ? v.toFixed(2) : String(v)), C, yawLine);
 
+  // forward / strafe (left) and overall speed (right): same time axis, linked hover. Speed
+  // has its own chart because driving straight it equals |forward| and would be hidden.
+  const mps = (v, exact) => (exact ? v.toFixed(3) : String(v));
   let mv = 0.5; // m/s, grows with the data
-  for (const p of samples) mv = Math.max(mv, Math.abs(p.sp) * 1.2, Math.abs(p.fwd) * 1.2, Math.abs(p.right) * 1.2);
+  for (const p of samples) mv = Math.max(mv, Math.abs(p.fwd) * 1.2, Math.abs(p.right) * 1.2);
   const vstep = niceStep(mv / 2), vtop = Math.ceil(mv / vstep) * vstep, vticks = [];
   for (let v = -vtop; v <= vtop + 1e-9; v += vstep) vticks.push(+v.toFixed(6));
+  const speedLine = (p) => sw(C.s1) + 'speed <b>' + p.sp.toFixed(3) + '</b>';
+  const velLines = (p) => sw(C.s2) + 'forward <b>' + p.fwd.toFixed(3) + '</b><br>' +
+    sw(C.s3) + 'strafe <b>' + p.right.toFixed(3) + '</b>';
   drawSeries('vel', [
-    { name: 'speed', color: C.s1, get: (p) => p.sp },
     { name: 'forward', color: C.s2, get: (p) => p.fwd },
     { name: 'strafe', color: C.s3, get: (p) => p.right },
-  ], -vtop, vtop, vticks, (v, exact) => (exact ? v.toFixed(3) : String(v)), C);
+  ], -vtop, vtop, vticks, mps, C, speedLine);
+
+  let ms = 0.5; // speed is never negative: 0 at the bottom
+  for (const p of samples) ms = Math.max(ms, p.sp * 1.2);
+  const sstep = niceStep(ms / 4), stop = Math.ceil(ms / sstep) * sstep, sticks = [];
+  for (let v = 0; v <= stop + 1e-9; v += sstep) sticks.push(+v.toFixed(6));
+  drawSeries('spd', [{ name: 'speed', color: C.s1, get: (p) => p.sp }], 0, stop, sticks, mps, C, velLines);
 
   let m = 5;
   for (const p of samples) m = Math.max(m, Math.abs(p.h) * 1.2);
@@ -692,9 +761,11 @@ function drawAll() {
     (v, exact) => (exact ? v.toFixed(1) : String(v)) + '°', C);
 }
 
-for (const id of ['traj', 'yaw', 'joy', 'vel', 'head']) {
+// charts that share a time axis and width: hovering one shows the crosshair in both
+const LINKED = [['yaw', 'joy'], ['vel', 'spd']];
+for (const id of ['traj', 'yaw', 'joy', 'vel', 'spd', 'head']) {
   const c = $(id);
-  const linked = id === 'yaw' || id === 'joy' ? ['yaw', 'joy'] : [id]; // same width, same time axis
+  const linked = LINKED.find((g) => g.includes(id)) || [id];
   c.addEventListener('mousemove', (e) => {
     const r = c.getBoundingClientRect();
     for (const k of linked) hover[k] = { x: e.clientX - r.left, y: e.clientY - r.top, src: id };
