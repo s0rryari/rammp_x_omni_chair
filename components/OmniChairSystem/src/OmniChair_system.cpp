@@ -650,13 +650,10 @@ void OmniChairSystem::apply_stick(const rammp::XYTwist &sample) {
     if (!heading_hold_) {
       heading_hold_ = true;
       heading_target_ = yaw_;
-      // logger_.info("Heading hold: target {:.1f} deg", heading_target_);
     }
     const float err = wrap180(heading_target_ - yaw_);
     if (std::fabs(err) > kYawDeadband)
       omega_out += kHeadingSign * std::clamp(kHeadingKp * err, -kHeadingMaxCorr, kHeadingMaxCorr);
-    // logger_.info_rate_limited("hold: target={:.1f} yaw={:.1f} err={:.1f}", heading_target_, yaw_,
-    // err);
   } else {
     heading_hold_ = false;
   }
